@@ -4297,6 +4297,7 @@ fn build() -> Vec<CommandSpec> {
     // Fork: automatic cuts to whoever is talking
     v.extend(crate::auto_cut::commands());
     v.extend(crate::auto_cut_uncut::commands());
+    v.extend(crate::effect_bins::commands());
     v.extend(crate::script_commands::commands());
     // Edit ▸ Label ▸ <colour>, Paste Attributes, subclips, Video / Audio Options, Replace With Clip…
     // and their menu order

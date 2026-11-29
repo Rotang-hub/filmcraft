@@ -1,5 +1,6 @@
 //! Effects panel: searchable folder tree of presets, audio/video effects and transitions (from the
 //! effect definitions). Drag onto a clip or edit point; double-click applies to the selection.
+//! The user's own bins of favourites sit at the top ([`crate::panels::effect_bins`]).
 //!
 //! Color Grading Presets: each preset row has a thumbnail (our Color Grading on the procedural preview
 //! picture, `filmcraft_render::lumetri_presets`); double-click (or right-click ▸ Apply to Selected
@@ -48,7 +49,13 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let mut lumetri_apply: Option<String> = None;
     let mut set_default: Option<String> = None;
     let mut preset_action: Option<(String, String)> = None;
+    let mut bin_apply: Option<crate::panels::effect_bins::Apply> = None;
     egui::ScrollArea::vertical().id_salt("fx-scroll").auto_shrink([false, false]).show(&mut bui, |ui| {
+        // under every row: right-click empty space ▸ New Custom Bin…
+        let visible = ui.clip_rect().intersect(body);
+        crate::panels::effect_bins::background(app, ui, visible);
+        // the user's own bins first, so favourite effects are found at once
+        bin_apply = crate::panels::effect_bins::rows(app, ui, filter);
         for &top in tops {
             if top == "Presets" {
                 let was_open = !filter.is_empty() || app.ui.expanded_fx.iter().any(|k| k == top);
@@ -110,35 +117,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     continue;
                 }
                 for d in items.iter().filter(|d| sub(d) == s) {
-                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::click_and_drag());
-                    if resp.hovered() {
-                        ui.painter().rect_filled(r, 0.0, t.hover);
-                    }
-                    // inside the top folder, or inside its sub-folder
-                    let x = r.min.x + tree_x(if s.is_empty() { 1 } else { 2 }) + 30.0;
-                    let icon_r = Rect::from_center_size(pos2(x - 12.0, r.center().y), vec2(13.0, 13.0));
                     let is_tr = matches!(d.kind, filmcraft_project::EffectKind::VideoTransition | filmcraft_project::EffectKind::AudioTransition);
-                    ui.painter().rect_stroke(icon_r, 2.0, egui::Stroke::new(1.0, t.text_dim), egui::StrokeKind::Inside);
-                    if is_tr {
-                        ui.painter().line_segment([icon_r.left_bottom(), icon_r.right_top()], egui::Stroke::new(1.0, t.text_dim));
-                    } else {
-                        ui.painter().text(icon_r.center(), Align2::CENTER_CENTER, "fx", Tokens::ui(8.0), t.text_dim);
-                    }
-                    ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, crate::i18n::t(d.name), Tokens::ui(12.0), t.text);
-                    // badges: accelerated / 32-bit / YUV
-                    let mut bx = r.max.x - 8.0;
-                    for (on, label) in [(d.yuv, "YUV"), (d.float32, "32"), (d.accelerated, "⚡")] {
-                        if on {
-                            let br = Rect::from_min_size(pos2(bx - 22.0, r.min.y + 3.0), vec2(20.0, 14.0));
-                            ui.painter().rect_filled(br, 2.0, t.field_border);
-                            ui.painter().text(br.center(), Align2::CENTER_CENTER, label, Tokens::ui(8.5), t.text_dim);
-                            bx -= 24.0;
-                        }
-                    }
-                    app.auto.add(&format!("effects.item.{}", d.id), r, d.name);
-                    if resp.drag_started_by(egui::PointerButton::Primary) {
-                        crate::panels::start_drag_effect(ui, d.id);
-                    }
+                    let resp = effect_row(app, ui, d, if s.is_empty() { 1 } else { 2 }, "effects.item");
                     if resp.double_clicked() {
                         apply = Some(d.id.to_string());
                     }
@@ -149,6 +129,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             }
         }
     });
+    crate::panels::effect_bins::dialog(app, ui.ctx());
+    match bin_apply {
+        Some(crate::panels::effect_bins::Apply::Effect(id)) => apply = Some(id),
+        Some(crate::panels::effect_bins::Apply::Lumetri(name)) => lumetri_apply = Some(name),
+        None => {}
+    }
     if let Some(g) = grid_area
         && let Some(name) = preset_grid(app, ui, g)
     {
@@ -173,6 +159,42 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             app.ui.status = e.to_string();
         }
     }
+}
+
+/// One effect or transition row of the tree at `depth` (drag starts it on a clip); automation id
+/// `<prefix>.<effect id>`.
+pub(crate) fn effect_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, d: &filmcraft_project::EffectDef, depth: usize, prefix: &str) -> egui::Response {
+    let t = app.tokens;
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::click_and_drag());
+    if resp.hovered() {
+        ui.painter().rect_filled(r, 0.0, t.hover);
+    }
+    // inside the top folder, or inside its sub-folder
+    let x = r.min.x + tree_x(depth) + 30.0;
+    let icon_r = Rect::from_center_size(pos2(x - 12.0, r.center().y), vec2(13.0, 13.0));
+    let is_tr = matches!(d.kind, filmcraft_project::EffectKind::VideoTransition | filmcraft_project::EffectKind::AudioTransition);
+    ui.painter().rect_stroke(icon_r, 2.0, egui::Stroke::new(1.0, t.text_dim), egui::StrokeKind::Inside);
+    if is_tr {
+        ui.painter().line_segment([icon_r.left_bottom(), icon_r.right_top()], egui::Stroke::new(1.0, t.text_dim));
+    } else {
+        ui.painter().text(icon_r.center(), Align2::CENTER_CENTER, "fx", Tokens::ui(8.0), t.text_dim);
+    }
+    ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, crate::i18n::t(d.name), Tokens::ui(12.0), t.text);
+    // badges: accelerated / 32-bit / YUV
+    let mut bx = r.max.x - 8.0;
+    for (on, label) in [(d.yuv, "YUV"), (d.float32, "32"), (d.accelerated, "⚡")] {
+        if on {
+            let br = Rect::from_min_size(pos2(bx - 22.0, r.min.y + 3.0), vec2(20.0, 14.0));
+            ui.painter().rect_filled(br, 2.0, t.field_border);
+            ui.painter().text(br.center(), Align2::CENTER_CENTER, label, Tokens::ui(8.5), t.text_dim);
+            bx -= 24.0;
+        }
+    }
+    app.auto.add(&format!("{prefix}.{}", d.id), r, d.name);
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        crate::panels::start_drag_effect(ui, d.id);
+    }
+    resp
 }
 
 /// Where a tree row at `depth` starts (its chevron): folders at 0 (top) and 1 (sub-folders), and

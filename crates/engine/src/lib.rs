@@ -70,6 +70,7 @@ pub mod auto_cut;
 pub mod auto_cut_motion;
 pub mod auto_cut_style;
 pub mod auto_cut_uncut;
+pub mod effect_bins;
 pub mod still_migration;
 pub mod sync;
 pub mod transcript;
