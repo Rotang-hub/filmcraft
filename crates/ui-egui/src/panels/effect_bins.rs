@@ -1,7 +1,7 @@
 //! The user's own bins at the top of the Effects panel (`filmcraft_engine::effect_bins`).
 //!
 //! Right-click empty space in the panel ▸ New Custom Bin… asks for a name. Drag any effect,
-//! transition or Color Grading preset from the tree onto a bin (its row or anything in it) to add
+//! transition, Color Grading preset or effect preset from the tree onto a bin (its row or anything in it) to add
 //! it; it stays in its own folder too. A bin's entries work like the tree's: drag onto a clip,
 //! double-click to apply. Right-click a bin to rename or delete it, an entry to remove it.
 //!
@@ -15,6 +15,8 @@ use serde_json::json;
 use crate::FilmcraftApp;
 use crate::icons::{self, Icon};
 use crate::theme::Tokens;
+
+const PRESET: &str = "preset:";
 
 /// What the name dialog is for.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,22 +54,25 @@ fn run(app: &mut FilmcraftApp, cmd: &str, params: serde_json::Value) -> bool {
 pub enum Apply {
     Effect(String),
     Lumetri(String),
+    /// An effect preset (`presets.apply`).
+    Preset(String),
 }
 
 /// The bins, at the top of the tree. A drop of a dragged effect onto a bin adds it there.
 pub fn rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> Option<Apply> {
     let t = app.tokens;
     let bins = app.session.prefs.effect_bins.clone();
-    let dragged = crate::panels::dragged_effect(ui).filter(|e| !e.starts_with("preset:"));
+    let dragged = crate::panels::dragged_effect(ui);
     let released = ui.input(|i| i.pointer.any_released());
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let mut apply = None;
     let mut drop_into: Option<(String, String)> = None;
     let mut remove: Option<(String, String)> = None;
     for bin in &bins {
-        let label = |e: &str| match e.strip_prefix(crate::panels::LUMETRI_PRESET_PREFIX) {
-            Some(n) => n.to_string(),
-            None => filmcraft_project::find_effect(e).map(|d| d.name.to_string()).unwrap_or_else(|| e.to_string()),
+        let label = |e: &str| match (e.strip_prefix(PRESET), e.strip_prefix(crate::panels::LUMETRI_PRESET_PREFIX)) {
+            (Some(n), _) => n.rsplit(" ▸ ").next().unwrap_or(n).to_string(),
+            (_, Some(n)) => n.to_string(),
+            _ => filmcraft_project::find_effect(e).map(|d| d.name.to_string()).unwrap_or_else(|| e.to_string()),
         };
         let shown: Vec<&String> = bin.effects.iter().filter(|e| filter.is_empty() || crate::i18n::matches_query(&label(e), filter)).collect();
         // a bin stays in view while searching, so a found effect can be dragged onto it; it opens
@@ -114,6 +119,32 @@ pub fn rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> Option<A
         }
         if open {
             for e in shown {
+                if let Some(name) = e.strip_prefix(PRESET) {
+                    // an effect preset: drag onto a clip, double-click applies it
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::click_and_drag());
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r, 0.0, t.hover);
+                    }
+                    let x = r.min.x + crate::panels::effects::tree_x(1) + 30.0;
+                    icons::paint(ui.painter(), Rect::from_center_size(pos2(x - 12.0, r.center().y), vec2(13.0, 13.0)), Icon::Sparkle, t.accent);
+                    ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, crate::i18n::t(&label(e)), Tokens::ui(12.0), t.text);
+                    app.auto.add(&format!("effects.binItem.{}.{e}", bin.name), r, name);
+                    if resp.drag_started_by(egui::PointerButton::Primary) {
+                        crate::panels::start_drag_effect(ui, e);
+                    }
+                    if resp.double_clicked() {
+                        apply = Some(Apply::Preset(name.to_string()));
+                    }
+                    resp.context_menu(|ui| {
+                        let b = ui.button(tl!("Remove from Bin"));
+                        app.auto.add("effects.binItemMenu.remove", b.rect, "Remove from Bin");
+                        if b.clicked() {
+                            remove = Some((bin.name.clone(), e.clone()));
+                            ui.close();
+                        }
+                    });
+                    continue;
+                }
                 let resp = match e.strip_prefix(crate::panels::LUMETRI_PRESET_PREFIX) {
                     Some(name) => {
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::click_and_drag());

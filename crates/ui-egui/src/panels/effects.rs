@@ -53,6 +53,25 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     egui::ScrollArea::vertical().id_salt("fx-scroll").auto_shrink([false, false]).show(&mut bui, |ui| {
         // under every row: right-click empty space ▸ New Custom Bin…
         let visible = ui.clip_rect().intersect(body);
+        // dragging an effect near the top or bottom edge scrolls the tree, so the bins at the top
+        // are in reach from anywhere in it
+        if crate::panels::dragged_effect(ui).is_some()
+            && let Some(p) = ui.input(|i| i.pointer.latest_pos())
+            && visible.x_range().contains(p.x)
+        {
+            let band = 28.0;
+            let dy = if p.y < visible.min.y + band && p.y > visible.min.y - band {
+                12.0
+            } else if p.y > visible.max.y - band && p.y < visible.max.y + band {
+                -12.0
+            } else {
+                0.0
+            };
+            if dy != 0.0 {
+                ui.scroll_with_delta(vec2(0.0, dy));
+                ui.ctx().request_repaint();
+            }
+        }
         crate::panels::effect_bins::background(app, ui, visible);
         // the user's own bins first, so favourite effects are found at once
         bin_apply = crate::panels::effect_bins::rows(app, ui, filter);
@@ -133,6 +152,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     match bin_apply {
         Some(crate::panels::effect_bins::Apply::Effect(id)) => apply = Some(id),
         Some(crate::panels::effect_bins::Apply::Lumetri(name)) => lumetri_apply = Some(name),
+        Some(crate::panels::effect_bins::Apply::Preset(name)) => crate::panels::presets::run(app, ui.ctx(), "presets.apply", &name),
         None => {}
     }
     if let Some(g) = grid_area

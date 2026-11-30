@@ -5,8 +5,9 @@
 //! removing it from the bin removes only the reference. Bins are user preferences
 //! (`Preferences::effect_bins`), shared by every project.
 //!
-//! An entry is an effect or transition id (`gaussian_blur`) or a Color Grading preset as
-//! `lumetri:<name>`, the same strings the panel drags.
+//! An entry is an effect or transition id (`gaussian_blur`), a Color Grading preset as
+//! `lumetri:<name>` or an effect preset (the Presets folder, imported .prfpset presets too) as
+//! `preset:<name>`: the same strings the panel drags.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -30,8 +31,13 @@ pub struct EffectBin {
     pub effects: Vec<String>,
 }
 
+const PRESET: &str = "preset:";
+
 /// Whether `entry` names something the Effects panel lists.
-pub fn entry_exists(entry: &str) -> bool {
+pub fn entry_exists(s: &Session, entry: &str) -> bool {
+    if let Some(name) = entry.strip_prefix(PRESET) {
+        return s.presets.find(name).is_some();
+    }
     match entry.strip_prefix(LUMETRI) {
         Some(name) => filmcraft_render::lumetri_presets::presets().iter().any(|p| p.name == name),
         None => filmcraft_project::find_effect(entry).is_some(),
@@ -120,7 +126,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "effects.addToBin";
     let k = bin_index(s, p, ID)?;
     let Some(effect) = p.get("effect").and_then(Value::as_str) else { return Err(bad(ID, "need `effect`: an effect id or lumetri:<preset>")) };
-    if !entry_exists(effect) {
+    if !entry_exists(s, effect) {
         return Err(bad(ID, format!("no such effect: {effect}")));
     }
     let mut prefs = s.prefs.clone();
@@ -160,7 +166,7 @@ pub fn commands() -> Vec<CommandSpec> {
         spec("effects.newBin", "New Custom Bin…", r#"{"name":"자주 쓰는 효과"}"#, new_bin),
         spec("effects.renameBin", "Rename Custom Bin…", r#"{"bin":"name"|1,"name":"new name"}"#, rename_bin),
         spec("effects.deleteBin", "Delete Custom Bin", r#"{"bin":"name"|1}"#, delete_bin),
-        spec("effects.addToBin", "Add Effect to Custom Bin", r#"{"bin":"name"|1,"effect":"gaussian_blur"|"lumetri:<preset>"}"#, add),
+        spec("effects.addToBin", "Add Effect to Custom Bin", r#"{"bin":"name"|1,"effect":"gaussian_blur"|"lumetri:<preset>"|"preset:<preset>"}"#, add),
         spec("effects.removeFromBin", "Remove Effect from Custom Bin", r#"{"bin":"name"|1,"effect":"gaussian_blur"}"#, remove),
     ]
 }

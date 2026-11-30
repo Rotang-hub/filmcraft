@@ -66,3 +66,43 @@ fn right_click_empty(d: &mut Driver) {
     let r = d.element("effects.newBin").expect("the tree");
     d.ok("ui.click", json!({"x": r[0] + r[2] / 2.0, "y": r[1] + r[3] - 20.0, "button": "right"}));
 }
+
+/// Press on `from`, move to `to` and release, with real pointer events.
+fn mouse_drag(d: &mut Driver, from: &str, to: &str) {
+    let a = d.element(from).unwrap_or_else(|| panic!("no {from}"));
+    let b = d.element(to).unwrap_or_else(|| panic!("no {to}"));
+    crate::support::pointer_drag(d, egui::pos2(a[0] + 60.0, a[1] + a[3] / 2.0), egui::pos2(b[0] + 60.0, b[1] + b[3] / 2.0), 12);
+    d.frames(3);
+}
+
+#[test]
+fn the_mouse_drags_effects_and_effect_presets_into_a_bin() {
+    let mut d = Driver::open(demo_session(), builder());
+    d.ok("ui.panel.show", json!({"panel": "Effects"}));
+    d.app().ui.expanded_fx.clear();
+    d.exec("effects.newBin", json!({"name": "Favs"}));
+    d.frames(3);
+    // an effect in an open folder further down
+    d.click("effects.folder.Video Transitions");
+    d.frames(2);
+    d.click("effects.folder.Video Transitions/Dissolve");
+    d.frames(2);
+    let item = d.ids("effects.item.").into_iter().next().expect("an effect row");
+    mouse_drag(&mut d, &item, "effects.bin.Favs");
+    // an effect preset from the Presets folder
+    d.app().ui.expanded_fx.clear();
+    d.frames(2);
+    d.click("effects.folder.Presets");
+    d.frames(2);
+    let preset = d.ids("effects.preset.").into_iter().next().expect("a preset row");
+    mouse_drag(&mut d, &preset, "effects.bin.Favs");
+    let bin = d.app().session.prefs.effect_bins[0].clone();
+    assert_eq!(bin.effects.len(), 2, "{bin:?}");
+    assert_eq!(bin.effects[0], item.trim_start_matches("effects.item."));
+    assert_eq!(bin.effects[1], format!("preset:{}", preset.trim_start_matches("effects.preset.")));
+    // both show in the open bin
+    d.frames(2);
+    for e in &bin.effects {
+        assert!(d.element(&format!("effects.binItem.Favs.{e}")).is_some(), "{e} shows in the bin");
+    }
+}
