@@ -577,6 +577,10 @@ pub struct UiState {
     /// On-monitor text editing (Type tool / double-click on a text layer).
     #[serde(default)]
     pub gfx_edit: Option<GfxEdit>,
+    /// When the on-monitor text editor last changed its text: the Program monitor renders at
+    /// half resolution while typing goes on, so each keystroke shows at once (fork).
+    #[serde(skip)]
+    pub text_typed_at: Option<std::time::Instant>,
     /// Pen tool: path points placed so far (sequence pixels).
     #[serde(default)]
     pub pen_points: Vec<[f64; 2]>,
@@ -1065,6 +1069,7 @@ impl Default for UiState {
             sequence_settings: SequenceSettingsDraft::default(),
             transition_duration: TransitionDurationDraft::default(),
             gfx_edit: None,
+            text_typed_at: None,
             pen_points: vec![],
             link_media: None,
             create_proxies: None,

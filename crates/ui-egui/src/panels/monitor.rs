@@ -42,6 +42,23 @@ struct PictureCtx {
     prefix: &'static str,
 }
 
+/// How long after the last keystroke on-monitor typing counts as going on.
+const TYPING_DRAFT: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// While text is being typed on the Program monitor, its frames render at half the resolution
+/// (each keystroke is a new revision to render, and a full-resolution render of a busy sequence can
+/// trail the typing); once the typing rests for [`TYPING_DRAFT`] the full-resolution frame follows.
+fn typing_scale(app: &FilmcraftApp, which: Which, scale: f32, ctx: &egui::Context) -> f32 {
+    let typing = which == Which::Program && app.ui.gfx_edit.is_some() && app.ui.text_typed_at.is_some_and(|t| t.elapsed() < TYPING_DRAFT);
+    if !typing {
+        return scale;
+    }
+    // come back for the full-resolution frame when the typing rests
+    let left = app.ui.text_typed_at.map_or(TYPING_DRAFT, |t| TYPING_DRAFT.saturating_sub(t.elapsed()));
+    ctx.request_repaint_after(left + std::time::Duration::from_millis(16));
+    quantize_scale((scale * 0.5).max(1.0 / 8.0).min(scale))
+}
+
 /// The picture block: schedules this frame's render request (GPU or CPU), shows the texture
 /// that is ready, and draws the safe margins, comparison reference and display-mode label.
 fn draw_picture(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, mv: &crate::state::MonitorView, pc: PictureCtx) {
@@ -61,6 +78,7 @@ fn draw_picture(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, mv: &cr
     // frame pixels per screen pixel along the axis that needs the most of them
     let screen_scale = (pic.width() * ppp / frame_size.0.max(1) as f32).max(pic.height() * ppp / frame_size.1.max(1) as f32).min(1.0);
     let scale = quantize_scale(res.scale().min(screen_scale.max(1.0 / 32.0)));
+    let scale = typing_scale(app, which, scale, &ctx);
     let frame = rate.frame_at(time);
     let rev = match target {
         Target::Item(i) => app.item_revision(i),
@@ -1388,6 +1406,27 @@ mod tests {
 
     use super::*;
     use crate::frames::Rgba;
+
+    #[test]
+    fn typing_on_the_program_monitor_renders_smaller_until_it_rests() {
+        let ctx = egui::Context::default();
+        let mut app = FilmcraftApp::new(filmcraft_engine::Session::default());
+        let full = 1.0;
+        // not editing, or editing without a keystroke: full resolution
+        assert_eq!(typing_scale(&app, Which::Program, full, &ctx), full);
+        app.ui.gfx_edit = Some(crate::state::GfxEdit::default());
+        assert_eq!(typing_scale(&app, Which::Program, full, &ctx), full);
+        // a keystroke just now: smaller, on the Program monitor only
+        app.ui.text_typed_at = Some(std::time::Instant::now());
+        assert!(typing_scale(&app, Which::Program, full, &ctx) < full);
+        assert_eq!(typing_scale(&app, Which::Source, full, &ctx), full);
+        // an already small picture does not go below the floor
+        let small = typing_scale(&app, Which::Program, 1.0 / 8.0, &ctx);
+        assert!(small > 0.0 && small <= 1.0 / 8.0);
+        // the typing has rested: full resolution again
+        app.ui.text_typed_at = std::time::Instant::now().checked_sub(TYPING_DRAFT * 2);
+        assert_eq!(typing_scale(&app, Which::Program, full, &ctx), full);
+    }
 
     fn flat(w: usize, h: usize, rgba: [u8; 4]) -> Rgba {
         Rgba { w, h, px: rgba.iter().copied().cycle().take(w * h * 4).collect() }
