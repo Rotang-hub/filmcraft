@@ -205,9 +205,29 @@ fn valid_name(name: &str) -> bool {
 }
 
 fn valid_file(path: &Path, file: &ModelFile) -> bool {
-    if !valid_name(file.name) || !std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() == file.size) {
+    let Some(meta) = std::fs::metadata(path).ok().filter(|m| valid_name(file.name) && m.is_file() && m.len() == file.size) else {
         return false;
+    };
+    // a model file is hundreds of megabytes: its checksum is worked out once per file version
+    // (path, size, modified time), not on every call (the Speaker Captions panel asks each frame)
+    let stamp = (path.to_path_buf(), meta.len(), meta.modified().ok(), file.sha256);
+    static CHECKED: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<(std::path::PathBuf, u64, Option<std::time::SystemTime>, &'static str), bool>>,
+    > = std::sync::OnceLock::new();
+    let checked = CHECKED.get_or_init(Default::default);
+    if let Some(ok) = checked.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&stamp) {
+        return *ok;
     }
+    let ok = checksum_matches(path, file);
+    let mut map = checked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if map.len() > 256 {
+        map.clear();
+    }
+    map.insert(stamp, ok);
+    ok
+}
+
+fn checksum_matches(path: &Path, file: &ModelFile) -> bool {
     let Ok(mut input) = std::fs::File::open(path) else { return false };
     let mut hasher = sha2::Sha256::new();
     if std::io::copy(&mut input, &mut hasher).is_err() {
@@ -381,5 +401,11 @@ mod tests {
         assert_eq!(missing_bytes(root.path(), &model), 3);
         std::fs::write(directory.join("tiny.bin"), b"abc").unwrap();
         assert!(installed(root.path(), &model));
+        // the checksum is remembered per file version: a later change is checked again
+        let path = directory.join("tiny.bin");
+        std::fs::write(&path, b"bad").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(10);
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(later).unwrap();
+        assert!(!installed(root.path(), &model));
     }
 }

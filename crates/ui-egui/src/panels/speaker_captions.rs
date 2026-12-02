@@ -107,6 +107,65 @@ fn state(app: &FilmcraftApp, ctx: &egui::Context) -> State {
     State { settings: Settings::load(path.as_deref()), path, job: None }
 }
 
+/// How long a check of the preset folder or the speech models is reused. The panel draws every
+/// frame; reading every preset in the folder (hundreds of kilobytes each) and checksumming the
+/// speech models (hundreds of megabytes) on each one froze the app.
+const CHECK_FOR: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Whether `name` has a head-caption preset (`sc::template_for`), remembered for [`CHECK_FOR`].
+fn has_preset(app: &FilmcraftApp, name: &str, dir: &str) -> bool {
+    type Checks = std::collections::HashMap<(String, String), (std::time::Instant, bool)>;
+    static CHECKS: Mutex<Option<Checks>> = Mutex::new(None);
+    let key = (name.to_string(), dir.to_string());
+    let mut g = CHECKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let map = g.get_or_insert_with(Default::default);
+    if let Some((at, ok)) = map.get(&key)
+        && at.elapsed() < CHECK_FOR
+    {
+        return *ok;
+    }
+    let ok = sc::template_for(&app.session, name, None, Some(dir)).is_ok();
+    if map.len() > 512 {
+        map.clear();
+    }
+    map.insert(key, (std::time::Instant::now(), ok));
+    ok
+}
+
+type Models = Vec<(&'static str, &'static str, u64, bool)>;
+
+/// The speech models and whether each is installed: worked out on a background thread (the
+/// first check of an installed model reads all of it) and reused for [`CHECK_FOR`]; `None`
+/// while not known yet.
+static MODELS: Mutex<(Option<(std::time::Instant, Models)>, bool)> = Mutex::new((None, false));
+
+fn models_now(ctx: &egui::Context) -> Vec<(&'static str, &'static str, u64, Option<bool>)> {
+    let mut g = MODELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let stale = g.0.as_ref().is_none_or(|(at, _)| at.elapsed() >= CHECK_FOR);
+    if stale && !g.1 {
+        g.1 = true;
+        let ctx = ctx.clone();
+        let spawned = std::thread::Builder::new().name("speech-models".into()).spawn(move || {
+            let list = std::panic::catch_unwind(sc::models).unwrap_or_default();
+            let mut g = MODELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            *g = (Some((std::time::Instant::now(), list)), false);
+            ctx.request_repaint();
+        });
+        if spawned.is_err() {
+            g.1 = false;
+        }
+    }
+    match &g.0 {
+        Some((_, list)) => list.iter().map(|(a, b, c, d)| (*a, *b, *c, Some(*d))).collect(),
+        None => sc::catalogue().into_iter().map(|(a, b, c)| (a, b, c, None)).collect(),
+    }
+}
+
+/// A finished download: check the models again.
+fn forget_models() {
+    MODELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0 = None;
+}
+
 fn lock(job: &Arc<Mutex<Job>>) -> std::sync::MutexGuard<'_, Job> {
     job.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -186,7 +245,10 @@ fn start_download(model: String) -> Arc<Mutex<Job>> {
 /// A finished job: place the captions (or say what went wrong).
 fn finish(app: &mut FilmcraftApp, job: Job) {
     match job.done {
-        Some(Ok(_)) if job.download => app.ui.status = tl!("Speech model downloaded").into(),
+        Some(Ok(_)) if job.download => {
+            forget_models();
+            app.ui.status = tl!("Speech model downloaded").into()
+        }
         Some(Ok(phrases)) if phrases.is_empty() => app.ui.status = tl!("No speech was found on the named tracks").into(),
         Some(Ok(phrases)) => {
             let list: Vec<serde_json::Value> = phrases.iter().map(Phrase::to_json).collect();
@@ -276,10 +338,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                 if name.trim().is_empty() {
                     ui.label("");
                 } else {
-                    match sc::template_for(&app.session, name.trim(), None, Some(&st.settings.template_dir)) {
-                        Ok(_) => ui.label(RichText::new(tl!("✓ preset")).color(t.accent)),
+                    match has_preset(app, name.trim(), &st.settings.template_dir) {
+                        true => ui.label(RichText::new(tl!("✓ preset")).color(t.accent)),
                         // a name without a preset is a note (a call track, game sound…): no captions are made
-                        Err(_) => ui.label(RichText::new(tl!("note: no captions")).color(t.text_dim)).on_hover_text(tl!(
+                        false => ui.label(RichText::new(tl!("note: no captions")).color(t.text_dim)).on_hover_text(tl!(
                             "No head-caption preset has this name, so this track gets no captions. Use it to note what the track is (a call, game sound…)."
                         )),
                     };
@@ -290,20 +352,24 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ui.add_space(6.0);
 
         // ---- speech model and caption length
-        let models = sc::models();
+        let models = models_now(ui.ctx());
         ui.horizontal(|ui| {
             ui.label(tl!("Speech model"));
             let shown = models.iter().find(|m| m.0 == st.settings.model).map_or(st.settings.model.clone(), |m| m.1.to_string());
             let r = crate::legacy_dropdown::Dropdown::from_id_salt("speakerCaptions.model").selected_text(shown).show_ui(ui, |ui| {
                 for (id, name, size, installed) in &models {
-                    let label = format!("{name} ({} MB){}", size / 1_000_000, if *installed { " ✓" } else { "" });
+                    let label = format!("{name} ({} MB){}", size / 1_000_000, if *installed == Some(true) { " ✓" } else { "" });
                     ui.selectable_value(&mut st.settings.model, (*id).to_string(), label);
                 }
             });
             app.auto.add_response("speakerCaptions.model", &r.response, tl!("Speech model"));
         });
+        let known = models.iter().any(|m| m.3.is_some());
+        let models: Vec<(&str, &str, u64, bool)> = models.into_iter().map(|(a, b, c, d)| (a, b, c, d.unwrap_or(false))).collect();
         let installed = app.session.transcriber.is_some() || models.iter().any(|m| m.0 == st.settings.model && m.3);
-        if !installed && sc::speech_available() {
+        if !known && app.session.transcriber.is_none() {
+            ui.label(RichText::new(tl!("Checking the speech models…")).small().color(t.text_dim));
+        } else if !installed && sc::speech_available() {
             let r = ui.add_enabled(st.job.is_none(), egui::Button::new(tl!("Download the speech model")));
             app.auto.add_response("speakerCaptions.download", &r, tl!("Download the speech model"));
             if r.clicked() {

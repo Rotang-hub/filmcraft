@@ -418,6 +418,11 @@ pub fn models() -> Vec<(&'static str, &'static str, u64, bool)> {
         .collect()
 }
 
+/// The speech models, without checking which are installed (cheap).
+pub fn catalogue() -> Vec<(&'static str, &'static str, u64)> {
+    filmcraft_speech::models::catalogue().iter().map(|m| (m.id, m.name, m.size())).collect()
+}
+
 /// Whether this build can recognise speech and download models.
 pub fn speech_available() -> bool {
     filmcraft_speech::available() && cfg!(feature = "speech-download")
