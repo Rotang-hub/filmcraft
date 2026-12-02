@@ -136,7 +136,11 @@ pub(super) fn draw_top(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, se
     // Per segment (engine `previews`): green = rendered preview, yellow = should play in real time,
     // red = needs rendering, nothing = plays natively.
     let rb = Rect::from_min_max(pos2(ruler.min.x, ruler.max.y - 2.0), ruler.max);
-    let bar = app.session.previews.bar(&app.session.project, seq_id);
+    let (bar, ready) = app.session.previews.bar_nowait(&app.session.project, seq_id);
+    if !ready {
+        // the current bar is worked out in the background: look again shortly
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
+    }
     for (i, span) in bar.iter().enumerate() {
         use filmcraft_engine::previews::BarState;
         let (c, what) = match span.state {

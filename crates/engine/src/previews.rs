@@ -101,6 +101,10 @@ pub struct PreviewStore {
     audio: Mutex<Vec<(String, Arc<Vec<f32>>)>>,
     memo: Mutex<Vec<Memo>>,
     audio_memo: Mutex<Vec<AudioMemo>>,
+    /// The newest segments worked out per sequence, shown by [`Self::bar_nowait`] while a newer
+    /// snapshot's are worked out in the background; and the snapshots being worked out.
+    last_segments: Mutex<HashMap<ItemId, Arc<Vec<Segment>>>>,
+    pending: Mutex<Vec<(Arc<Project>, ItemId)>>,
     /// Bumped whenever the set of preview files changes.
     pub generation: AtomicU64,
     /// Live mixer state shared with playback: held controls, meters, newest project snapshot.
@@ -474,16 +478,63 @@ impl PreviewStore {
 
     /// Segments of `seq` in this project snapshot (memoized per snapshot).
     pub fn segments(&self, project: &Arc<Project>, seq: ItemId) -> Arc<Vec<Segment>> {
+        if let Some(s) = self.memoized(project, seq) {
+            return s;
+        }
+        // worked out without the lock held: the UI thread asks for other snapshots meanwhile
+        let segs = Arc::new(video_segments(project, seq));
         let mut memo = self.memo.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((_, _, s)) = memo.iter().find(|(p, q, _)| Arc::ptr_eq(p, project) && *q == seq) {
             return s.clone();
         }
-        let segs = Arc::new(video_segments(project, seq));
         memo.push((project.clone(), seq, segs.clone()));
         if memo.len() > 4 {
             memo.remove(0);
         }
         segs
+    }
+
+    /// The memoized segments of this snapshot, if they are worked out already.
+    fn memoized(&self, project: &Arc<Project>, seq: ItemId) -> Option<Arc<Vec<Segment>>> {
+        let memo = self.memo.lock().unwrap_or_else(|e| e.into_inner());
+        memo.iter().find(|(p, q, _)| Arc::ptr_eq(p, project) && *q == seq).map(|(_, _, s)| s.clone())
+    }
+
+    /// [`Self::segments`] without waiting: this snapshot's when they are known, else they are
+    /// worked out on a background thread and the newest known ones of `seq` (or none) are
+    /// returned, with `false`. Working out the segments of a long, busy sequence takes a good
+    /// part of a second, too long for the UI thread on every edit (each keystroke of a caption).
+    pub fn segments_nowait(self: &Arc<Self>, project: &Arc<Project>, seq: ItemId) -> (Arc<Vec<Segment>>, bool) {
+        if let Some(s) = self.memoized(project, seq) {
+            self.last_segments.lock().unwrap_or_else(|e| e.into_inner()).insert(seq, s.clone());
+            return (s, true);
+        }
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        // one at a time per sequence: when it is done the next frame asks for the newest snapshot
+        if !pending.iter().any(|(_, q)| *q == seq) {
+            pending.push((project.clone(), seq));
+            let (me, snap) = (Arc::clone(self), Arc::clone(project));
+            let spawned = std::thread::Builder::new().name("render-bar".into()).spawn(move || {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let s = me.segments(&snap, seq);
+                    me.last_segments.lock().unwrap_or_else(|e| e.into_inner()).insert(seq, s);
+                }));
+                me.pending.lock().unwrap_or_else(|e| e.into_inner()).retain(|(p, q)| !(Arc::ptr_eq(p, &snap) && *q == seq));
+            });
+            if spawned.is_err() {
+                pending.retain(|(p, q)| !(Arc::ptr_eq(p, project) && *q == seq));
+            }
+        }
+        drop(pending);
+        let last = self.last_segments.lock().unwrap_or_else(|e| e.into_inner()).get(&seq).cloned().unwrap_or_default();
+        (last, false)
+    }
+
+    /// [`Self::bar`] without waiting ([`Self::segments_nowait`]): `false` while the bar shown is
+    /// an older snapshot's and the current one is still being worked out.
+    pub fn bar_nowait(self: &Arc<Self>, project: &Arc<Project>, seq: ItemId) -> (Vec<BarSpan>, bool) {
+        let (segs, ready) = self.segments_nowait(project, seq);
+        (self.bar_of(project, seq, &segs), ready)
     }
 
     /// Green when previews cover the whole segment, else its colour without a preview.
@@ -494,9 +545,14 @@ impl PreviewStore {
     /// The render bar: per segment, green over its rendered frames and its own colour elsewhere;
     /// adjacent spans of the same colour merged.
     pub fn bar(&self, project: &Arc<Project>, seq: ItemId) -> Vec<BarSpan> {
+        let segs = self.segments(project, seq);
+        self.bar_of(project, seq, &segs)
+    }
+
+    fn bar_of(&self, project: &Arc<Project>, seq: ItemId, segs: &[Segment]) -> Vec<BarSpan> {
         let Some(rate) = project.sequence(seq).map(|q| q.settings.frame_rate) else { return Vec::new() };
         let mut out: Vec<BarSpan> = Vec::new();
-        for s in self.segments(project, seq).iter() {
+        for s in segs {
             let need = need_state(s);
             let mut spans = Vec::new();
             let mut pos = 0;
@@ -971,3 +1027,7 @@ pub fn bar_json(s: &Session) -> Result<Value> {
         })).collect::<Vec<_>>(),
     }))
 }
+
+#[cfg(test)]
+#[path = "previews_nowait_tests.rs"]
+mod nowait_tests;
