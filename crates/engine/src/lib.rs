@@ -70,6 +70,7 @@ pub mod auto_cut;
 pub mod auto_cut_motion;
 pub mod auto_cut_style;
 pub mod auto_cut_uncut;
+pub mod bgm;
 pub mod effect_bins;
 pub mod still_migration;
 pub mod sync;
@@ -593,6 +594,8 @@ pub struct Session {
     /// Scene Edit Detection jobs whose results are applied when they finish.
     pub scene_jobs: Vec<scene_detect::PendingScene>,
     /// Effect presets (built-in + the user's, persisted in the data directory).
+    /// Fork: the music library and learned music choices (`bgm.*`, read from `bgm.json` on first use).
+    pub bgm: bgm::Library,
     pub presets: presets::PresetLibrary,
     /// Export presets (built-in + the user's, persisted in the data directory) and favourites.
     pub export_presets: export_tools::ExportPresetLibrary,
@@ -701,6 +704,7 @@ impl Session {
             media_jobs: Vec::new(),
             mask_jobs: Vec::new(),
             scene_jobs: Vec::new(),
+            bgm: Default::default(),
             presets: Default::default(),
             export_presets: Default::default(),
             export_queue: Default::default(),

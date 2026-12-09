@@ -3844,3 +3844,37 @@
 	Remove from Bin	저장소에서 빼기
 	Added to "{bin}"	"{bin}"에 추가했습니다
 	Checking the speech models…	음성 모델 확인 중…
+	Music Suggestions	BGM 추천
+	Add Folder…	폴더 추가…
+	Add a music folder and measure its songs first	먼저 BGM 폴더를 추가하고 곡을 분석하세요
+	Add a music folder first	먼저 BGM 폴더를 추가하세요
+	Add the folders you keep your background music in. Their subfolder names (Jazz, Funk…) count as genres.	BGM을 모아 둔 폴더를 추가하세요. 하위 폴더 이름(Jazz, Funk…)이 장르로 쓰입니다.
+	For In to Out, else the selected clips, else 30 seconds from the playhead.	시작~끝 표시 구간, 없으면 선택한 클립, 그것도 없으면 재생 헤드부터 30초를 기준으로 추천합니다.
+	Learn from This Project	이 프로젝트에서 배우기
+	Learned {n} music placements from this project	이 프로젝트에서 BGM 배치 {n}개를 배웠어요
+	Learning your music choices…	BGM 고르는 습관을 배우는 중…
+	Learns which music you put under which scenes (talk, laughs, cuts) in the open project. Learn from each finished project once.	열린 프로젝트에서 어떤 장면(대화·웃음·컷)에 어떤 BGM을 깔았는지 배웁니다. 완성한 프로젝트마다 한 번씩 배우게 하세요.
+	Listening to the scene…	장면을 듣는 중…
+	Measure Songs	곡 분석
+	Measuring the songs…	곡 분석 중…
+	Music folders	BGM 폴더
+	My music choices	내 BGM 습관
+	No music is placed in this project yet: place songs from your music folders (or other music of 45 s or more), then learn	이 프로젝트에는 아직 BGM이 없어요: BGM 폴더의 곡(또는 45초 이상의 음악)을 깐 다음 배우기를 누르세요
+	No songs to suggest: measure your music folders first	추천할 곡이 없어요: 먼저 BGM 폴더를 분석하세요
+	Open a sequence first	먼저 시퀀스를 여세요
+	Place	배치
+	Placed "{name}" on {track}	"{name}"을(를) {track} 트랙에 배치했어요
+	Remove folder	폴더 빼기
+	Suggest Music	BGM 추천 받기
+	Suggestions	추천
+	Unsaved project	저장 안 된 프로젝트
+	already in this sequence	이 시퀀스에 이미 씀
+	from the folder you often use here	이런 장면에 자주 쓴 폴더
+	sounds like the music you used for scenes like this	비슷한 장면에 쓴 곡과 느낌이 비슷함
+	tempo fits the scene (nothing learned yet)	장면 분위기에 맞는 템포 (아직 배운 게 없음)
+	you used it for a scene like this	비슷한 장면에 직접 쓴 곡
+	{failed} files could not be read	{failed}개 파일은 읽지 못함
+	{project} ▸ {sequence}: {n} scenes	{project} ▸ {sequence}: 장면 {n}개
+	{removed} gone from the folders	{removed}곡은 폴더에서 사라짐
+	{songs} songs measured · {samples} scenes learned	분석한 곡 {songs}개 · 배운 장면 {samples}개
+	{total} songs in the library ({n} measured now)	라이브러리에 {total}곡 (이번에 {n}곡 분석)
