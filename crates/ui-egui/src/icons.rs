@@ -100,6 +100,8 @@ pub enum Icon {
     Square,
     /// Toggle Proxies: a small frame inside a large one.
     Proxy,
+    /// Center Guides: a frame with a cross through its middle.
+    CenterGuides,
     /// Offline media: a broken link.
     Offline,
     /// Mask tracking: backward continuously / one frame, forward one frame / continuously.
@@ -689,6 +691,11 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             pen.line(&[(9.5, 7.0), (12.5, 4.5)]);
             pen.line(&[(10.5, 4.5), (12.5, 4.5), (12.5, 6.5)]);
         }
+        CenterGuides => {
+            pen.rect(1.5, 3.0, 14.5, 13.0);
+            pen.line(&[(8.0, 1.0), (8.0, 15.0)]);
+            pen.line(&[(0.5, 8.0), (15.5, 8.0)]);
+        }
         Offline => {
             pen.line(&[(7.0, 4.0), (4.5, 4.0), (2.5, 6.0), (2.5, 7.5), (4.0, 9.0)]);
             pen.line(&[(9.0, 12.0), (11.5, 12.0), (13.5, 10.0), (13.5, 8.5), (12.0, 7.0)]);
@@ -903,6 +910,7 @@ mod tests {
         Grid,
         Square,
         Proxy,
+        CenterGuides,
         Offline,
         TrackMaskBack,
         TrackMaskBackFrame,

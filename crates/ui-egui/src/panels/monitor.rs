@@ -198,15 +198,7 @@ fn draw_picture(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, mv: &cr
         let bar = Rect::from_min_max(pos2(ra.min.x, ra.max.y + 2.0), pos2(video_area.max.x, ra.max.y + 22.0));
         monitor_view::compare_bar(app, ui, bar, rate, drop_frame, time_display);
     }
-    if mv.safe_margins {
-        for (f, c) in [(0.9, Color32::from_white_alpha(120)), (0.8, Color32::from_white_alpha(90))] {
-            let r = Rect::from_center_size(pic.center(), pic.size() * f);
-            ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, c), StrokeKind::Middle);
-        }
-        let c = pic.center();
-        ui.painter().line_segment([c - vec2(8.0, 0.0), c + vec2(8.0, 0.0)], Stroke::new(1.0, Color32::from_white_alpha(120)));
-        ui.painter().line_segment([c - vec2(0.0, 8.0), c + vec2(0.0, 8.0)], Stroke::new(1.0, Color32::from_white_alpha(120)));
-    }
+    frame_overlays(ui.painter(), pic, mv, &t);
     if display != DisplayMode::Composite && !compare {
         let label = match display {
             DisplayMode::Composite => tl!("Composite"),
@@ -219,6 +211,33 @@ fn draw_picture(app: &mut FilmcraftApp, ui: &mut egui::Ui, which: Which, mv: &cr
             DisplayMode::VideoAndWaveform => tl!("Video and Waveform"),
         };
         ui.painter().text(pos2(video_area.max.x - 8.0, video_area.min.y + 6.0), Align2::RIGHT_TOP, label, Tokens::ui(10.0), t.text_dim);
+    }
+}
+
+/// Safe Margins and Center Guides drawn over the picture.
+fn frame_overlays(painter: &egui::Painter, pic: Rect, mv: &crate::state::MonitorView, t: &Tokens) {
+    if mv.safe_margins {
+        for (f, c) in [(0.9, Color32::from_white_alpha(120)), (0.8, Color32::from_white_alpha(90))] {
+            let r = Rect::from_center_size(pic.center(), pic.size() * f);
+            painter.rect_stroke(r, 0.0, Stroke::new(1.0, c), StrokeKind::Middle);
+        }
+        let c = pic.center();
+        painter.line_segment([c - vec2(8.0, 0.0), c + vec2(8.0, 0.0)], Stroke::new(1.0, Color32::from_white_alpha(120)));
+        painter.line_segment([c - vec2(0.0, 8.0), c + vec2(0.0, 8.0)], Stroke::new(1.0, Color32::from_white_alpha(120)));
+    }
+    if mv.center_guides {
+        center_guides(painter, pic, t);
+    }
+}
+
+/// Center Guides: a vertical and a horizontal line through the middle of the picture, each drawn
+/// over a darker line so it shows on light and dark footage alike.
+fn center_guides(painter: &egui::Painter, pic: Rect, t: &Tokens) {
+    let c = pic.center();
+    let lines = [[pos2(c.x, pic.min.y), pos2(c.x, pic.max.y)], [pos2(pic.min.x, c.y), pos2(pic.max.x, c.y)]];
+    for l in lines {
+        painter.line_segment(l, Stroke::new(3.0, Color32::from_black_alpha(110)));
+        painter.line_segment(l, Stroke::new(1.0, t.accent));
     }
 }
 
@@ -237,6 +256,7 @@ fn shown_view(saved: &crate::state::MonitorView, cinema: bool) -> crate::state::
         mv.display = DisplayMode::Composite;
         mv.multicam = false;
         mv.safe_margins = false;
+        mv.center_guides = false;
         mv.transparency_grid = false;
         mv.zoom = None;
         mv.show_rulers = false;
@@ -1133,6 +1153,7 @@ fn transport(app: &mut FilmcraftApp, ui: &mut egui::Ui, row: Rect, which: Which)
             (Icon::Overwrite, "source.overwrite", tl!("Overwrite (.)")),
             (Icon::Camera, "exportFrame", tl!("Export Frame")),
             (Icon::Proxy, "media.toggleProxies", tl!("Toggle Proxies")),
+            (Icon::CenterGuides, "view.centerGuides", tl!("Center Guides")),
         ]
     } else {
         vec![
@@ -1150,6 +1171,7 @@ fn transport(app: &mut FilmcraftApp, ui: &mut egui::Ui, row: Rect, which: Which)
             (Icon::Extract, "sequence.extract", tl!("Extract (')")),
             (Icon::Camera, "exportFrame", tl!("Export Frame")),
             (Icon::Proxy, "media.toggleProxies", tl!("Toggle Proxies")),
+            (Icon::CenterGuides, "view.centerGuides", tl!("Center Guides")),
         ]
     };
     let mut buttons = buttons;
@@ -1245,6 +1267,7 @@ fn transport(app: &mut FilmcraftApp, ui: &mut egui::Ui, row: Rect, which: Which)
                 let Some((_, command, label)) = buttons.get(*index) else { continue };
                 let selected = match *command {
                     "media.toggleProxies" => Some(app.session.media.use_proxies()),
+                    "view.centerGuides" => Some(monitor_view::view(app, which).center_guides),
                     "playback.loop" => Some(transport_loop_on(app, which == Which::Source)),
                     "playback.toggle" => Some(app.playback.playing),
                     "source.playback.toggle" => Some(app.source_playback.clock.playing),
@@ -1285,7 +1308,9 @@ fn transport_button(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, prefi
     let size = if matches!(command, "playback.toggle" | "source.playback.toggle") { 20.0 } else { 18.0 };
     // Loop shows as active (accent) while looping is on; both monitors use this command id, so check the prefix.
     let loop_enabled = transport_loop_on(app, prefix.starts_with("source"));
-    let color = if transport_is_lit(command, app.session.media.use_proxies(), loop_enabled) {
+    let which = if prefix.starts_with("source") { Which::Source } else { Which::Program };
+    let guides_on = command == "view.centerGuides" && monitor_view::view(app, which).center_guides;
+    let color = if guides_on || transport_is_lit(command, app.session.media.use_proxies(), loop_enabled) {
         t.accent
     } else if response.hovered() {
         t.tab_text_active
