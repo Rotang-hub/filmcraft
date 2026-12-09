@@ -314,8 +314,8 @@ fn select_all_in_effect_controls_selects_its_keyframes_not_the_clips() {
 }
 
 /// Effect Controls' divider (#643): dragging it widens the effect list or the keyframe area, each
-/// keeping a minimum width, and the width stays. The mouse wheel scrolls the rows over the
-/// keyframe area too, not only over the effect list.
+/// keeping a minimum width, and the width stays. The mouse wheel over the effect list scrolls the
+/// rows (fork: over the keyframe area it zooms the area, `the_wheel_zooms_the_keyframe_area`).
 #[test]
 fn effect_controls_divider_and_scrolling_anywhere() {
     let (mut d, clip) = Driver::demo();
@@ -340,13 +340,13 @@ fn effect_controls_divider_and_scrolling_anywhere() {
     drag_divider(&mut d, -3000.0);
     assert!(d.rect("effectControls.effect.motion")[2] >= 259.0, "the effect list stays wide enough for its values");
 
-    // enough effects to scroll; the wheel over the keyframe area scrolls the rows
+    // enough effects to scroll; the wheel over the effect list scrolls the rows
     for fx in ["gaussian_blur", "transform", "crop", "tint"] {
         d.exec("effects.apply", json!({"clips": [clip.id], "effect": fx}));
     }
     let before = d.rect("effectControls.motion.scale.stopwatch");
     let lane = d.rect("effectControls.lane");
-    d.ok("ui.scroll", json!({"x": lane[0] + lane[2] / 2.0, "y": lane[1] + lane[3] * 0.7, "dx": 0.0, "dy": -80.0}));
+    d.ok("ui.scroll", json!({"x": lane[0] - 120.0, "y": lane[1] + lane[3] * 0.7, "dx": 0.0, "dy": -80.0}));
     d.frames(4);
     let after = d.find("effectControls.motion.scale.stopwatch");
     assert!(after.is_none_or(|r| r[1] < before[1] - 20.0), "the rows scrolled up: {before:?} → {after:?}");
@@ -828,4 +828,66 @@ fn keyframe_menu_clear_deletes_only_the_clicked_keyframe_of_a_selection() {
     let position = d.parameter(&clip, "motion", "position").keyframes.len();
     assert_eq!((scale.len(), position), (1, 1), "2 of 3 keyframes remain: {scale:?}");
     assert!(!scale.contains(&time), "the right-clicked Scale keyframe is the one deleted");
+}
+
+impl Driver {
+    /// Two Scale keyframes on the clip, on the frames at 30% and 70% of it (timeline ticks).
+    fn two_scale_keys(&mut self, clip: &Clip) -> [i64; 2] {
+        let rate = self.harness.state().session.active_sequence().unwrap().settings.frame_rate;
+        let on_frame = |t: i64| rate.snap_nearest(Tick(t)).0;
+        let at = [on_frame(clip.start + clip.duration * 3 / 10), on_frame(clip.start + clip.duration * 7 / 10)];
+        for (t, v) in at.iter().zip([120.0, 80.0]) {
+            self.exec("effects.setParam", json!({"clip": clip.id, "effect": "motion", "param": "scale", "value": v, "keyframe": true, "time": t}));
+        }
+        self.frames(3);
+        at
+    }
+    /// The centres (x) of the Scale row's keyframe diamonds in Effect Controls, left to right.
+    fn scale_key_xs(&mut self) -> Vec<f64> {
+        let ids: Vec<String> = self.ids("effectControls.motion.").into_iter().filter(|i| i.contains("scale.keyframe.")).collect();
+        let mut xs: Vec<f64> = ids.iter().filter_map(|i| self.element_rect(i)).map(|r| r[0] + r[2] / 2.0).collect();
+        xs.sort_by(f64::total_cmp);
+        xs
+    }
+}
+
+/// Fork: the wheel over the keyframe area zooms it about the pointer, and wheeling back out
+/// shows the whole clip again.
+#[test]
+fn the_wheel_zooms_the_keyframe_area() {
+    let (mut d, clip) = Driver::demo();
+    d.two_scale_keys(&clip);
+    let before = d.scale_key_xs();
+    assert_eq!(before.len(), 2, "both diamonds shown: {before:?}");
+    let lane = d.rect("effectControls.lane");
+    let (mx, my) = ((before[0] + before[1]) / 2.0, lane[1] + lane[3] * 0.6);
+    for _ in 0..3 {
+        d.ok("ui.scroll", json!({"x": mx, "y": my, "dx": 0.0, "dy": 40.0}));
+        d.frames(2);
+    }
+    let zoomed = d.scale_key_xs();
+    assert_eq!(zoomed.len(), 2, "the keyframes around the pointer stay in view: {zoomed:?}");
+    assert!(zoomed[1] - zoomed[0] > (before[1] - before[0]) * 1.4, "zoomed in, the keyframes spread apart: {before:?} → {zoomed:?}");
+    assert!(((zoomed[0] + zoomed[1]) / 2.0 - mx).abs() < 30.0, "about the pointer: {zoomed:?} around {mx}");
+    for _ in 0..12 {
+        d.ok("ui.scroll", json!({"x": mx, "y": my, "dx": 0.0, "dy": -120.0}));
+        d.frames(2);
+    }
+    let out = d.scale_key_xs();
+    assert!((out[1] - out[0] - (before[1] - before[0])).abs() < 2.0, "zoomed all the way out, the whole clip again: {out:?} vs {before:?}");
+}
+
+/// Fork: dragging on the Effect Controls ruler with Shift held puts the playhead exactly on a
+/// keyframe near the pointer; without Shift it lands on the frame under the pointer.
+#[test]
+fn shift_on_the_ruler_snaps_the_playhead_to_a_keyframe() {
+    let (mut d, clip) = Driver::demo();
+    let keys = d.two_scale_keys(&clip);
+    let xs = d.scale_key_xs();
+    let ruler = d.rect("effectControls.ruler");
+    let near = egui::pos2(xs[1] as f32 + 6.0, (ruler[1] + ruler[3] * 0.3) as f32);
+    d.gesture(near, near, egui::Modifiers::NONE, None);
+    assert_ne!(d.playhead(), keys[1], "without Shift the playhead stays on the frame grid");
+    d.gesture(near, near, egui::Modifiers::SHIFT, None);
+    assert_eq!(d.playhead(), keys[1], "with Shift it snaps onto the keyframe");
 }

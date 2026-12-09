@@ -32,7 +32,7 @@ mod clips;
 // Fork feature: fade handles on clip corners.
 mod fade_handles;
 mod headers;
-mod interact;
+pub(crate) mod interact;
 mod layout;
 mod menus;
 mod ruler;
