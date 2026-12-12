@@ -152,6 +152,18 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 
+# Fork: what update.bat builds. The libraries from crates.io build once, as in release; our own
+# crates change with every update, so they build in parallel units, incrementally and without LTO:
+# a change rebuilds in minutes instead of one long single-unit LTO build. `--release` is unchanged.
+[profile.editor]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+[profile.editor.package."*"]
+codegen-units = 1
+
 # Keep the complete egui family and native event bridge on reviewed fork commits.
 [patch.crates-io]
 ecolor = { git = "https://github.com/storytold/egui.git", rev = "f5025284445ea19c35f746d96fc0b75468b3f560" }
