@@ -3878,3 +3878,21 @@
 	{removed} gone from the folders	{removed}곡은 폴더에서 사라짐
 	{songs} songs measured · {samples} scenes learned	분석한 곡 {songs}개 · 배운 장면 {samples}개
 	{total} songs in the library ({n} measured now)	라이브러리에 {total}곡 (이번에 {n}곡 분석)
+	Sequence Library	시퀀스 라이브러리
+	Save to Sequence Library…	시퀀스 라이브러리에 저장…
+	Added "{name}" to the project	"{name}"을(를) 프로젝트에 넣었어요
+	Adds it to the project and puts it on the timeline at the playhead, as a nested clip	프로젝트에 넣고 재생 헤드 위치의 타임라인에 중첩 클립으로 배치합니다
+	Adds the sequence and everything it uses to this project, in a bin named after it	시퀀스와 그 안에 쓰인 모든 것을 같은 이름의 저장소(빈)에 넣어 이 프로젝트로 가져옵니다
+	An entry with this name exists: Replace overwrites it, or type another name.	같은 이름이 이미 있어요: 바꾸기를 누르면 덮어쓰고, 아니면 다른 이름을 입력하세요.
+	Delete from the library?	라이브러리에서 삭제할까요?
+	Into Project	프로젝트에 넣기
+	Place at Playhead	재생 헤드에 배치
+	Placed "{name}" at the playhead	"{name}"을(를) 재생 헤드에 배치했어요
+	Save Selected Sequence…	선택한 시퀀스 저장…
+	Saved "{name}" to the Sequence Library	"{name}"을(를) 시퀀스 라이브러리에 저장했어요
+	Select a sequence in the Project panel, or a nested clip on the timeline, or open a sequence	프로젝트 패널에서 시퀀스를 선택하거나, 타임라인에서 중첩 클립을 선택하거나, 시퀀스를 여세요
+	Sequences kept for any project: an intro, an outro, a nested title. Everything they use comes along.	어느 프로젝트에서든 꺼내 쓰는 시퀀스 보관함이에요: 인트로, 아웃트로, 중첩 타이틀 등. 안에 쓰인 영상·효과·자막까지 함께 저장돼요.
+	The library is empty. Select a sequence in the Project panel (or a nested clip on the timeline) and save it here.	라이브러리가 비어 있어요. 프로젝트 패널에서 시퀀스(또는 타임라인의 중첩 클립)를 선택하고 여기서 저장하세요.
+	"{name}" is already in the library: Replace overwrites it	"{name}"은(는) 이미 라이브러리에 있어요: 바꾸기를 누르면 덮어써요
+	can't be read	읽을 수 없음
+	{length} · {n} sequences	{length} · 시퀀스 {n}개

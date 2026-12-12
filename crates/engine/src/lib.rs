@@ -72,6 +72,7 @@ pub mod auto_cut_style;
 pub mod auto_cut_uncut;
 pub mod bgm;
 pub mod effect_bins;
+pub mod sequence_library;
 pub mod still_migration;
 pub mod sync;
 pub mod transcript;

@@ -51,10 +51,12 @@ pub enum PanelKind {
     AutoCut,
     /// Fork: background music suggestions learned from the user's edits.
     Bgm,
+    /// Fork: sequences kept for any project.
+    SequenceLibrary,
 }
 
 impl PanelKind {
-    pub const ALL: [PanelKind; 33] = [
+    pub const ALL: [PanelKind; 34] = [
         PanelKind::Project,
         PanelKind::MediaBrowser,
         PanelKind::Libraries,
@@ -88,6 +90,7 @@ impl PanelKind {
         PanelKind::SpeakerCaptions,
         PanelKind::AutoCut,
         PanelKind::Bgm,
+        PanelKind::SequenceLibrary,
     ];
     pub fn title(self) -> &'static str {
         match self {
@@ -124,6 +127,7 @@ impl PanelKind {
             PanelKind::SpeakerCaptions => "Speaker Captions",
             PanelKind::AutoCut => "Auto Cut",
             PanelKind::Bgm => "Music Suggestions",
+            PanelKind::SequenceLibrary => "Sequence Library",
         }
     }
     pub fn id(self) -> String {
