@@ -218,6 +218,14 @@ pub fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, params: &Val
             }
             return Some(r);
         }
+        // fork: from a menu, Save to Sequence Library asks for the name in the Sequence Library panel
+        "seqlib.save" if empty && dialogs => {
+            if let Err(e) = enabled(app, id) {
+                return Some(Err(e));
+            }
+            crate::panels::sequence_library::begin_save(app, ctx);
+            return Some(Ok(json!({"dialog": "sequenceLibrary"})));
+        }
         // the native pickers are dialogs too: not from `engine.execute` (#1540)
         "file.exportSelectionProject" | "file.exportAle" if params.get("path").is_none() && dialogs => {
             if let Err(e) = enabled(app, id) {

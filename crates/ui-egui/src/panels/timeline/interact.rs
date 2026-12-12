@@ -1471,9 +1471,15 @@ pub(super) fn interact(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq: &Sequence
                         "clip.link" if linked => tl!("Unlink"),
                         _ => crate::i18n::t(label),
                     };
-                    let r = ui.add_enabled(!sel.is_empty() && app.session.is_enabled(cmd), egui::Button::new(label));
+                    // fork: only an adjustment layer or a nested sequence goes to the Sequence Library from here
+                    let keepable = cmd != "seqlib.save" || crate::panels::sequence_library::keepable(app, &picked);
+                    let r = ui.add_enabled(keepable && !sel.is_empty() && app.session.is_enabled(cmd), egui::Button::new(label));
                     app.auto.add(&format!("timeline.clipMenu.{cmd}"), r.rect, label);
-                    if r.clicked() {
+                    if r.clicked() && cmd == "seqlib.save" {
+                        // fork: the right-clicked selection's adjustment layer or nested sequence
+                        crate::panels::sequence_library::begin_save_for(app, &ctx, &picked);
+                        ui.close();
+                    } else if r.clicked() {
                         match crate::menus::invoke(app, &ctx, cmd, json!({})) {
                             // Unlink (#220): the clips were selected together because they were linked;
                             // keep only the one right-clicked, so it can be dragged away from the others

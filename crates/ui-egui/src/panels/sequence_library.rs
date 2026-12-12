@@ -28,10 +28,12 @@ const REFRESH: Duration = Duration::from_secs(3);
 #[derive(Clone, PartialEq)]
 enum Editing {
     None,
-    /// Naming a new entry; `exists` once saving found the name taken.
+    /// Naming a new entry; `exists` once saving found the name taken. `what` names what to save
+    /// (`clip` or `item`; null: the engine's choice from the selection).
     Save {
         name: String,
         exists: bool,
+        what: Value,
     },
     Rename {
         entry: String,
@@ -90,6 +92,49 @@ fn suggested_name(app: &FilmcraftApp) -> String {
         .unwrap_or_default()
 }
 
+/// Whether the Sequence Library can keep one of these timeline clips: an adjustment layer or a
+/// nested sequence.
+pub(crate) fn keepable(app: &FilmcraftApp, clips: &[&filmcraft_project::TrackItem]) -> bool {
+    clips.iter().any(|c| {
+        app.session.project.item(c.item).is_some_and(|i| i.as_sequence().is_some() || matches!(i.kind, filmcraft_project::ItemKind::AdjustmentLayer { .. }))
+    })
+}
+
+/// Show the panel with the save field open, named after what would be saved (Clip and Sequence
+/// menus' Save to Sequence Library…).
+pub(crate) fn begin_save(app: &mut FilmcraftApp, ctx: &egui::Context) {
+    let name = suggested_name(app);
+    open_save(app, ctx, name, Value::Null);
+}
+
+/// The clip menu's Save to Sequence Library…: the first adjustment layer or nested sequence of
+/// the right-clicked selection.
+pub(crate) fn begin_save_for(app: &mut FilmcraftApp, ctx: &egui::Context, clips: &[&filmcraft_project::TrackItem]) {
+    let pr = &app.session.project;
+    let found = clips.iter().find_map(|c| {
+        let it = pr.item(c.item)?;
+        let named = |fallback: &str| if c.name.trim().is_empty() { fallback.to_string() } else { c.name.clone() };
+        match it.kind {
+            filmcraft_project::ItemKind::AdjustmentLayer { .. } => Some((named(&it.name), json!({"clip": c.id.0}))),
+            filmcraft_project::ItemKind::Sequence(_) => Some((it.name.clone(), json!({"item": c.item.0}))),
+            _ => None,
+        }
+    });
+    match found {
+        Some((name, what)) => open_save(app, ctx, name, what),
+        None => app.ui.status = tl!("Select an adjustment layer or a nested sequence clip").into(),
+    }
+}
+
+fn open_save(app: &mut FilmcraftApp, ctx: &egui::Context, name: String, what: Value) {
+    app.show_panel(crate::dock::PanelKind::SequenceLibrary);
+    ctx.data_mut(|d| {
+        let mut st = d.get_temp::<State>(state_id()).unwrap_or_default();
+        st.editing = Editing::Save { name, exists: false, what };
+        d.insert_temp(state_id(), st);
+    });
+}
+
 fn clock(seconds: f64) -> String {
     let s = seconds.max(0.0).round() as u64;
     format!("{}:{:02}", s / 60, s % 60)
@@ -133,7 +178,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
 
 fn save_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State) {
     match st.editing.clone() {
-        Editing::Save { mut name, exists } => {
+        Editing::Save { mut name, exists, what } => {
             ui.horizontal(|ui| {
                 let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(180.0).hint_text(tl!("Name")));
                 app.auto.add_response("seqlib.saveName", &r, tl!("Name"));
@@ -143,11 +188,14 @@ fn save_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State) {
                 app.auto.add_response("seqlib.saveConfirm", &ok, label);
                 let cancel = ui.button(tl!("Cancel"));
                 app.auto.add_response("seqlib.saveCancel", &cancel, tl!("Cancel"));
-                st.editing = Editing::Save { name: name.clone(), exists };
+                st.editing = Editing::Save { name: name.clone(), exists, what: what.clone() };
                 if cancel.clicked() {
                     st.editing = Editing::None;
                 } else if ok.clicked() || enter {
-                    match app.session.execute("seqlib.save", json!({"name": name, "overwrite": exists})) {
+                    let mut req = if what.is_object() { what.clone() } else { json!({}) };
+                    req["name"] = json!(name);
+                    req["overwrite"] = json!(exists);
+                    match app.session.execute("seqlib.save", req) {
                         Ok(v) => {
                             app.ui.status = tlf!("Saved \"{name}\" to the Sequence Library", name = v["name"].as_str().unwrap_or(""));
                             st.editing = Editing::None;
@@ -155,7 +203,7 @@ fn save_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State) {
                         }
                         Err(e) if e.to_string().contains("already has") => {
                             app.ui.status = tlf!("\"{name}\" is already in the library: Replace overwrites it", name = name);
-                            st.editing = Editing::Save { name, exists: true };
+                            st.editing = Editing::Save { name, exists: true, what };
                         }
                         Err(e) => app.ui.status = e.to_string(),
                     }
@@ -172,7 +220,7 @@ fn save_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State) {
             ));
             app.auto.add_response("seqlib.save", &r, tl!("Save Selection…"));
             if r.clicked() {
-                st.editing = Editing::Save { name: suggested_name(app), exists: false };
+                st.editing = Editing::Save { name: suggested_name(app), exists: false, what: Value::Null };
             }
         }
     }

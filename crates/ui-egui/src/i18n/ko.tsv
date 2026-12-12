@@ -3901,3 +3901,4 @@
 	Select a sequence in the Project panel, or an adjustment layer or nested clip on the timeline, or open a sequence	프로젝트 패널에서 시퀀스를, 또는 타임라인에서 조정 레이어나 중첩 클립을 선택하거나 시퀀스를 여세요
 	Adjustment layer · {length}	조정 레이어 · {length}
 	Puts a new adjustment layer with these effects at the playhead, above the clips there	이 효과가 들어간 새 조정 레이어를 재생 헤드 위치, 그 아래 클립들 위에 배치합니다
+	Select an adjustment layer or a nested sequence clip	조정 레이어나 중첩 시퀀스 클립을 선택하세요

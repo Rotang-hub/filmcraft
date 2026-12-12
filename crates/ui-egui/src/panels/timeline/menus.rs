@@ -52,6 +52,8 @@ pub(crate) const CLIP_MENU: &[&[(&str, &str)]] = &[
         ("Make Subsequence", "sequence.makeSubsequence"),
         ("Reveal Nested Sequence", "sequence.revealNested"),
         ("Multi-Camera", "clip.multicam"),
+        // fork: keep an adjustment layer or nested sequence in the Sequence Library
+        ("Save to Sequence Library…", "seqlib.save"),
     ],
     &[("Label", "edit.label")],
     &[("Add Marker", "markers.add")],
