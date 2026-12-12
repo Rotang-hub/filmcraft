@@ -2,10 +2,11 @@
 //! project (`filmcraft_engine::sequence_library`), saved from one project and brought into
 //! another as often as needed.
 //!
-//! **Save Selected Sequence** saves the sequence selected in the Project panel (or the nested clip
-//! selected on the timeline, or the open sequence) under a name typed in the panel. Each entry can
-//! be put **Into Project** (a bin named after it), **Placed** at the playhead as a nested clip,
-//! renamed or deleted.
+//! **Save Selection** saves the sequence selected in the Project panel, or the adjustment layer
+//! clip or nested clip selected on the timeline, or the open sequence, under a name typed in the
+//! panel. A sequence entry can be put **Into Project** (a bin named after it) or **Placed** at the
+//! playhead as a nested clip; an adjustment layer entry is placed at the playhead with its effects.
+//! Entries can be renamed or deleted.
 //!
 //! Automation ids: `seqlib.save`, `seqlib.saveName`, `seqlib.saveConfirm`, `seqlib.saveCancel`,
 //! `seqlib.entry.<n>.insert`, `.place`, `.rename`, `.delete`, `.renameName`, `.renameConfirm`,
@@ -63,9 +64,22 @@ fn refresh(app: &mut FilmcraftApp, st: &mut State) {
     st.read = Some(Instant::now());
 }
 
-/// The name the save field starts with: the sequence that would be saved.
+/// The name the save field starts with: the adjustment layer clip or sequence that would be saved.
 fn suggested_name(app: &FilmcraftApp) -> String {
     let s = &app.session;
+    let seq_selected = s.state.project_selection.iter().any(|i| s.project.item(*i).is_some_and(|x| x.as_sequence().is_some()));
+    if !seq_selected
+        && let Some(q) = s.active_sequence()
+        && let Some(it) = s
+            .state
+            .selection
+            .iter()
+            .filter_map(|c| q.find_item(*c))
+            .map(|x| x.1)
+            .find(|it| s.project.item(it.item).is_some_and(|i| matches!(i.kind, filmcraft_project::ItemKind::AdjustmentLayer { .. })))
+    {
+        return if it.name.trim().is_empty() { s.project.item(it.item).map(|i| i.name.clone()).unwrap_or_default() } else { it.name.clone() };
+    }
     let seq_name = |id: filmcraft_project::ItemId| s.project.item(id).filter(|i| i.as_sequence().is_some()).map(|i| i.name.clone());
     s.state
         .project_selection
@@ -90,7 +104,11 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(vec2(8.0, 6.0))));
     let ui = &mut child;
     ui.label(
-        RichText::new(tl!("Sequences kept for any project: an intro, an outro, a nested title. Everything they use comes along.")).small().color(t.text_dim),
+        RichText::new(tl!(
+            "Sequences and adjustment layers kept for any project: an intro, an outro, a nested title, a color look. Everything they use comes along."
+        ))
+        .small()
+        .color(t.text_dim),
     );
     ui.add_space(4.0);
     save_row(app, ui, &mut st);
@@ -98,9 +116,11 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     ui.separator();
     if st.list.is_empty() {
         ui.label(
-            RichText::new(tl!("The library is empty. Select a sequence in the Project panel (or a nested clip on the timeline) and save it here."))
-                .small()
-                .color(t.text_dim),
+            RichText::new(tl!(
+                "The library is empty. Select a sequence in the Project panel, or an adjustment layer or nested clip on the timeline, and save it here."
+            ))
+            .small()
+            .color(t.text_dim),
         );
     }
     egui::ScrollArea::vertical().id_salt("seqlib-scroll").auto_shrink([false, false]).show(ui, |ui| {
@@ -147,10 +167,10 @@ fn save_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State) {
         }
         _ => {
             let can = app.session.is_enabled("seqlib.save");
-            let r = ui
-                .add_enabled(can, egui::Button::new(tl!("Save Selected Sequence…")))
-                .on_disabled_hover_text(tl!("Select a sequence in the Project panel, or a nested clip on the timeline, or open a sequence"));
-            app.auto.add_response("seqlib.save", &r, tl!("Save Selected Sequence…"));
+            let r = ui.add_enabled(can, egui::Button::new(tl!("Save Selection…"))).on_disabled_hover_text(tl!(
+                "Select a sequence in the Project panel, or an adjustment layer or nested clip on the timeline, or open a sequence"
+            ));
+            app.auto.add_response("seqlib.save", &r, tl!("Save Selection…"));
             if r.clicked() {
                 st.editing = Editing::Save { name: suggested_name(app), exists: false };
             }
@@ -163,8 +183,11 @@ fn entry_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State, i: usize
     let id = |k: &str| format!("seqlib.entry.{i}.{k}");
     ui.add_space(4.0);
     ui.label(RichText::new(&name).strong());
+    let adjustment = e["kind"] == "adjustmentLayer";
     let info = if e["unreadable"].as_bool().unwrap_or(false) {
         tl!("can't be read").to_string()
+    } else if adjustment {
+        tlf!("Adjustment layer · {length}", length = clock(e["seconds"].as_f64().unwrap_or(0.0)))
     } else {
         tlf!("{length} · {n} sequences", length = clock(e["seconds"].as_f64().unwrap_or(0.0)), n = e["sequences"].as_u64().unwrap_or(0))
     };
@@ -211,17 +234,22 @@ fn entry_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State, i: usize
         }
         _ => {
             ui.horizontal(|ui| {
-                let r = ui
-                    .small_button(tl!("Into Project"))
-                    .on_hover_text(tl!("Adds the sequence and everything it uses to this project, in a bin named after it"));
-                app.auto.add_response(&id("insert"), &r, tl!("Into Project"));
-                if r.clicked() {
-                    insert(app, &name, false);
+                if !adjustment {
+                    let r = ui
+                        .small_button(tl!("Into Project"))
+                        .on_hover_text(tl!("Adds the sequence and everything it uses to this project, in a bin named after it"));
+                    app.auto.add_response(&id("insert"), &r, tl!("Into Project"));
+                    if r.clicked() {
+                        insert(app, &name, false);
+                    }
                 }
                 let can_place = sequence_library::can_place(&app.session);
-                let r = ui
-                    .add_enabled(can_place, egui::Button::new(tl!("Place at Playhead")).small())
-                    .on_hover_text(tl!("Adds it to the project and puts it on the timeline at the playhead, as a nested clip"));
+                let tip = if adjustment {
+                    tl!("Puts a new adjustment layer with these effects at the playhead, above the clips there")
+                } else {
+                    tl!("Adds it to the project and puts it on the timeline at the playhead, as a nested clip")
+                };
+                let r = ui.add_enabled(can_place, egui::Button::new(tl!("Place at Playhead")).small()).on_hover_text(tip);
                 app.auto.add_response(&id("place"), &r, tl!("Place at Playhead"));
                 if r.clicked() {
                     insert(app, &name, true);

@@ -146,3 +146,58 @@ fn place_puts_the_sequence_on_the_timeline_as_a_nested_clip() {
     assert!(s.execute("seqlib.list", json!({})).unwrap()["entries"].as_array().unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An adjustment layer clip with a keyframed blur over the first clip, on V2; returns its clip.
+fn adjustment(s: &mut Session) -> u64 {
+    let item = s.execute("file.newAdjustmentLayer", json!({"seconds": 3.0})).unwrap()["item"].as_u64().unwrap();
+    let r = s.execute("timeline.place", json!({"item": item, "track": "V2", "time": 0})).unwrap();
+    let clip = r["clips"][0].as_u64().unwrap();
+    s.execute("effects.apply", json!({"clips": [clip], "effect": "gaussian_blur"})).unwrap();
+    s.execute("effects.setParam", json!({"clip": clip, "effect": "gaussian_blur", "param": "blurriness", "value": 20.0, "keyframe": true, "time": 0})).unwrap();
+    s.execute("timeline.select", json!({"clips": [clip]})).unwrap();
+    clip
+}
+
+fn blur_keys(c: &filmcraft_project::TrackItem) -> usize {
+    c.effect("gaussian_blur").and_then(|e| e.param("blurriness")).map_or(0, |p| p.keyframes.len())
+}
+
+#[test]
+fn an_adjustment_layer_is_kept_with_its_effects_and_placed_above_the_footage() {
+    let dir = temp("adjust");
+    let mut s = session(&dir);
+    let clip = adjustment(&mut s);
+    let q = s.active_sequence().unwrap();
+    let original = q.find_item(filmcraft_project::ClipId(clip)).unwrap().1.clone();
+    let r = s.execute("seqlib.save", json!({"name": "Soft Blur"})).unwrap();
+    assert_eq!(r["kind"], "adjustmentLayer", "the selected adjustment clip is what is saved: {r}");
+    let list = s.execute("seqlib.list", json!({})).unwrap();
+    assert_eq!(list["entries"][0]["kind"], "adjustmentLayer");
+
+    // later in the same sequence: it goes above whatever is under it there
+    let at = original.end() + filmcraft_time::Tick::from_seconds_f64(1.0);
+    let before = s.project.items.len();
+    let r = s.execute("seqlib.insert", json!({"name": "Soft Blur", "time": at.0})).unwrap();
+    let q = s.active_sequence().unwrap();
+    let new = q.find_item(filmcraft_project::ClipId(r["clip"].as_u64().unwrap())).unwrap();
+    let (track_idx, c) = (q.video_tracks.iter().position(|t| t.items.iter().any(|i| i.id == new.1.id)).unwrap(), new.1.clone());
+    assert_eq!((c.start, c.duration), (at, original.duration));
+    assert!(blur_keys(&c) > 0, "the keyframed blur came along");
+    assert!(matches!(s.project.item(c.item).unwrap().kind, ItemKind::AdjustmentLayer { .. }) && c.item != original.item, "a new adjustment layer item");
+    assert_eq!(s.project.items.len(), before + 1);
+    let over = q.video_tracks[track_idx + 1..].iter().flat_map(|t| t.items.iter()).filter(|i| i.start < c.end() && i.end() > c.start).count();
+    assert_eq!(over, 0, "nothing above it");
+    // one undo takes both the item and the clip away
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(s.project.items.len(), before);
+
+    // another project's new sequence: the layer takes that sequence's frame size
+    s.execute("file.newProject", json!({"name": "Other"})).unwrap();
+    s.execute("file.newSequence", json!({"name": "Vertical", "width": 1080, "height": 1920})).unwrap();
+    let r = s.execute("seqlib.insert", json!({"name": "Soft Blur", "time": 0})).unwrap();
+    let q = s.active_sequence().unwrap();
+    let c = q.find_item(filmcraft_project::ClipId(r["clip"].as_u64().unwrap())).unwrap().1.clone();
+    assert!(blur_keys(&c) > 0);
+    assert!(matches!(s.project.item(c.item).unwrap().kind, ItemKind::AdjustmentLayer { width: 1080, height: 1920, .. }));
+    let _ = std::fs::remove_dir_all(&dir);
+}

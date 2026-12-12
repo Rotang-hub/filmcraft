@@ -11,6 +11,12 @@
 //! project already has (the same file) is used as it is rather than imported twice. With `place`
 //! the sequence is also put on the timeline at the playhead, as a nested clip.
 //!
+//! **Adjustment layers** are kept too: with an adjustment layer clip selected on the timeline,
+//! saving keeps that clip (its effects, keyframes, length and name) in a small wrapper sequence
+//! marked as an adjustment entry. Inserting one makes a new adjustment layer the size of the open
+//! sequence and puts the clip at the playhead with the same effects, on the lowest video track
+//! above everything under it (a new track on top when needed), as one undo step.
+//!
 //! Kept in its own file so upstream updates rarely touch it.
 
 use std::collections::{BTreeSet, HashMap};
@@ -19,7 +25,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use filmcraft_project::{BinEntry, BinId, ItemId, ItemKind, MediaRef, Project};
+use filmcraft_project::{BinEntry, BinId, ClipId, ItemId, ItemKind, MediaRef, Project, Track, TrackId, TrackItem, TrackKind};
+use filmcraft_time::Tick;
 
 use crate::commands::{CommandSpec, NamedKeys, always, bad, has_seq};
 use crate::{EngineError, Result, Session};
@@ -29,6 +36,8 @@ pub const DIR: &str = "Sequence Library";
 const EXTENSION: &str = "fcproj";
 const MAX_NAME: usize = 80;
 const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
+/// The project notes of an adjustment layer entry.
+pub const ADJUSTMENT: &str = "filmcraft.sequenceLibrary.adjustmentLayer";
 
 /// The library folder (None: no preferences folder, as in tests without one).
 pub fn dir(s: &Session) -> Option<PathBuf> {
@@ -120,6 +129,38 @@ pub fn root_of(p: &Project) -> Option<ItemId> {
     tops.iter().copied().find(|id| p.item(*id).is_some_and(|i| i.name == p.name)).or_else(|| tops.first().copied())
 }
 
+/// What `seqlib.save` keeps.
+enum Target {
+    Sequence(ItemId),
+    /// An adjustment layer clip of the open sequence.
+    Adjustment(Box<TrackItem>),
+}
+
+fn is_adjustment(s: &Session, item: ItemId) -> bool {
+    s.project.item(item).is_some_and(|i| matches!(i.kind, ItemKind::AdjustmentLayer { .. }))
+}
+
+/// What to save: `clip` (an adjustment layer clip) or `item` (a sequence); else a sequence
+/// selected in the Project panel; else an adjustment layer clip selected on the timeline; else
+/// [`sequence_to_save`].
+fn target(s: &Session, p: &Value) -> Result<Target> {
+    let q = s.active_sequence();
+    if let Some(v) = p.get("clip") {
+        let c = ClipId(v.as_u64().ok_or_else(|| bad("seqlib.save", "`clip` must be an id"))?);
+        let it = q.and_then(|q| q.find_item(c)).map(|x| x.1.clone()).ok_or_else(|| bad("seqlib.save", "no such clip in the open sequence"))?;
+        return if is_adjustment(s, it.item) { Ok(Target::Adjustment(Box::new(it))) } else { Err(bad("seqlib.save", "`clip` is not an adjustment layer")) };
+    }
+    let seq_selected = s.state.project_selection.iter().any(|i| s.project.item(*i).is_some_and(|x| x.as_sequence().is_some()));
+    if p.get("item").is_none()
+        && !seq_selected
+        && let Some(q) = q
+        && let Some(it) = s.state.selection.iter().filter_map(|c| q.find_item(*c)).map(|x| x.1).find(|it| is_adjustment(s, it.item))
+    {
+        return Ok(Target::Adjustment(Box::new(it.clone())));
+    }
+    sequence_to_save(s, p).map(Target::Sequence)
+}
+
 /// The sequence to save: `item`, else the first sequence selected in the Project panel, else the
 /// nested sequence of a selected timeline clip, else the open sequence.
 fn sequence_to_save(s: &Session, p: &Value) -> Result<ItemId> {
@@ -143,15 +184,12 @@ fn sequence_to_save(s: &Session, p: &Value) -> Result<ItemId> {
 }
 
 fn save_cmd(s: &mut Session, p: &Value) -> Result<Value> {
-    let id = sequence_to_save(s, p)?;
+    let id = match target(s, p)? {
+        Target::Sequence(id) => id,
+        Target::Adjustment(clip) => return save_adjustment(s, p, *clip),
+    };
     let seq_name = s.project.item(id).map(|i| i.name.clone()).unwrap_or_default();
-    let name = clean_name(p.get("name").and_then(Value::as_str).unwrap_or(&seq_name)).ok_or_else(|| bad("seqlib.save", "need a `name`"))?;
-    let d = need_dir(s, "seqlib.save")?;
-    let path = file_of(&d, &name);
-    let overwrite = p.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
-    if path.exists() && !overwrite {
-        return Err(bad("seqlib.save", format!("the library already has \"{name}\" (pass overwrite: true to replace it)")));
-    }
+    let (name, path, overwrite) = new_entry_path(s, p, &seq_name)?;
     let keep = crate::project_tools::closure(&s.project, &[id]);
     let mut sub = crate::doc_path::resolved_project(&crate::project_tools::project_subset(&s.project, &keep), |x| s.media.follow(x));
     sub.name = name.clone();
@@ -160,11 +198,125 @@ fn save_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(it) = sub.items.get_mut(&id) {
         it.name = name.clone();
     }
-    std::fs::create_dir_all(&d).map_err(|e| EngineError::Other(format!("{}: {e}", d.display())))?;
     let ps = path.to_string_lossy().to_string();
     s.services.write_file(&ps, &filmcraft_format::encode(&sub, false)).map_err(|e| EngineError::Other(format!("{ps}: {e}")))?;
     let sequences = keep.iter().filter(|i| sub.item(**i).is_some_and(|x| x.as_sequence().is_some())).count();
     Ok(json!({"name": name, "path": ps, "items": keep.len(), "sequences": sequences, "replaced": overwrite}))
+}
+
+/// Where a new entry `name` goes (an error when it exists and `overwrite` is not set).
+fn new_entry_path(s: &Session, p: &Value, default: &str) -> Result<(String, PathBuf, bool)> {
+    let name = clean_name(p.get("name").and_then(Value::as_str).unwrap_or(default)).ok_or_else(|| bad("seqlib.save", "need a `name`"))?;
+    let d = need_dir(s, "seqlib.save")?;
+    let path = file_of(&d, &name);
+    let overwrite = p.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
+    if path.exists() && !overwrite {
+        return Err(bad("seqlib.save", format!("the library already has \"{name}\" (pass overwrite: true to replace it)")));
+    }
+    std::fs::create_dir_all(&d).map_err(|e| EngineError::Other(format!("{}: {e}", d.display())))?;
+    Ok((name, path, overwrite))
+}
+
+/// Keep an adjustment layer clip: the layer item and a wrapper sequence holding only the clip.
+fn save_adjustment(s: &mut Session, p: &Value, clip: TrackItem) -> Result<Value> {
+    let item = s.project.item(clip.item).cloned().ok_or_else(|| bad("seqlib.save", "the adjustment layer is gone"))?;
+    let default = if clip.name.trim().is_empty() { item.name.clone() } else { clip.name.clone() };
+    let (name, path, overwrite) = new_entry_path(s, p, &default)?;
+    let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
+    let mut w = q.clone();
+    for t in w.all_tracks_mut() {
+        t.items.clear();
+        t.transitions.clear();
+    }
+    w.caption_tracks.clear();
+    w.markers.clear();
+    w.multicam = None;
+    w.merged = None;
+    let mut c = clip.clone();
+    c.start = Tick::ZERO;
+    c.link = None;
+    c.group = None;
+    match w.video_tracks.first_mut() {
+        Some(t) => t.items.push(c),
+        None => return Err(bad("seqlib.save", "the sequence has no video track")),
+    }
+    let mut mini = Project::new(&name);
+    mini.settings = s.project.settings.clone();
+    mini.next_id = s.project.next_id;
+    mini.items.insert(item.id, item.clone());
+    mini.root.children.push(BinEntry::Item(item.id));
+    mini.add_item(&name, item.label, ItemKind::Sequence(Arc::new(w)), None);
+    mini.notes = ADJUSTMENT.into();
+    let ps = path.to_string_lossy().to_string();
+    s.services.write_file(&ps, &filmcraft_format::encode(&mini, false)).map_err(|e| EngineError::Other(format!("{ps}: {e}")))?;
+    Ok(json!({"name": name, "path": ps, "kind": "adjustmentLayer", "effects": clip.effects.len(), "replaced": overwrite}))
+}
+
+/// The adjustment layer clip an adjustment entry keeps, and its layer item.
+fn kept_adjustment(lib: &Project) -> Option<(TrackItem, filmcraft_project::ProjectItem)> {
+    let w = lib.item(root_of(lib)?)?.as_sequence()?;
+    let c = w.video_tracks.iter().flat_map(|t| t.items.iter()).next()?.clone();
+    let item = lib.item(c.item).filter(|i| matches!(i.kind, ItemKind::AdjustmentLayer { .. }))?.clone();
+    Some((c, item))
+}
+
+/// Put an adjustment entry's clip on the open sequence at `time` (one undo step).
+fn insert_adjustment(s: &mut Session, lib: &Project, name: &str, time: Option<Tick>, track: Option<&str>) -> Result<Value> {
+    let (clip, item) = kept_adjustment(lib).ok_or_else(|| EngineError::Other("the library entry holds no adjustment layer".into()))?;
+    let seq_id = s.state.active_sequence.ok_or_else(|| bad("seqlib.insert", "open a sequence to put the adjustment layer on"))?;
+    let at = time.unwrap_or_else(|| s.playhead()).max(Tick::ZERO);
+    let wanted: Option<usize> = match track {
+        Some(t) => Some(
+            t.strip_prefix(['V', 'v'])
+                .and_then(|n| n.parse::<usize>().ok())
+                .filter(|n| *n >= 1)
+                .ok_or_else(|| bad("seqlib.insert", "`track` must be a video track like \"V3\""))?
+                - 1,
+        ),
+        None => None,
+    };
+    let label = format!("Insert \"{name}\" from the Sequence Library");
+    let (clip_id, track_name) = s.edit(&label, |pr, st| {
+        let (w, h, rate) = pr.sequence(seq_id).map(|q| (q.settings.width, q.settings.height, q.settings.frame_rate)).ok_or(EngineError::NoSequence)?;
+        let old_len = match item.kind {
+            ItemKind::AdjustmentLayer { duration, .. } => duration,
+            _ => Tick::ZERO,
+        };
+        let kind = ItemKind::AdjustmentLayer { width: w, height: h, rate, duration: old_len.max(clip.source_in + clip.duration) };
+        let new_item = pr.add_item(name, item.label, kind, None);
+        let (cid, tid) = (ClipId(pr.alloc_id()), TrackId(pr.alloc_id()));
+        let end = at + clip.duration;
+        let seq = pr.sequence_mut(seq_id).ok_or(EngineError::NoSequence)?;
+        let busy = |t: &Track| t.items.iter().any(|i| i.start < end && i.end() > at);
+        let idx = match wanted {
+            Some(i) => {
+                if seq.video_tracks.get(i).is_some_and(busy) {
+                    return Err(bad("seqlib.insert", format!("V{} has clips there", i + 1)));
+                }
+                i.min(seq.video_tracks.len())
+            }
+            // above everything under it
+            None => seq.video_tracks.iter().rposition(busy).map_or(0, |i| i + 1),
+        };
+        if idx >= seq.video_tracks.len() {
+            let n = seq.video_tracks.len() + 1;
+            seq.video_tracks.push(Track::new(tid, TrackKind::Video, format!("V{n}")));
+        }
+        let mut c = clip.clone();
+        c.id = cid;
+        c.item = new_item;
+        c.start = at;
+        c.link = None;
+        c.group = None;
+        let t = &mut seq.video_tracks[idx];
+        t.items.push(c);
+        t.items.sort_by_key(|i| i.start);
+        let tname = t.name.clone();
+        seq.check().map_err(EngineError::Other)?;
+        st.selection = vec![cid];
+        Ok((cid, tname))
+    })?;
+    Ok(json!({"kind": "adjustmentLayer", "clip": clip_id.0, "track": track_name, "start": at.0, "duration": clip.duration.0}))
 }
 
 fn media_path(kind: &ItemKind) -> Option<&str> {
@@ -311,22 +463,31 @@ fn insert_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let path = entry_path(s, "seqlib.insert", &name)?;
     let lib = load(&path)?;
     let bin_name = path.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or(name);
-    let done = s.edit(&format!("Insert \"{bin_name}\" from the Sequence Library"), |pr, st| {
-        let r = merge(pr, &lib, &bin_name)?;
-        st.project_selection = vec![r.root];
-        Ok(r)
-    })?;
-    let mut out = json!({"item": done.root.0, "bin": done.bin.0, "items": done.added.iter().map(|i| i.0).collect::<Vec<_>>(), "reusedMedia": done.reused});
-    if p.get("place").and_then(Value::as_bool).unwrap_or(false) {
-        let mut req = json!({"item": done.root.0});
-        for k in ["time", "track"] {
-            if let Some(v) = p.get(k) {
-                req[k] = v.clone();
-            }
-        }
-        out["placed"] = s.execute("timeline.place", req)?;
+    if lib.notes == ADJUSTMENT {
+        let time = p.get("time").and_then(Value::as_i64).map(Tick);
+        return insert_adjustment(s, &lib, &bin_name, time, p.get("track").and_then(Value::as_str));
     }
-    Ok(out)
+    let label = format!("Insert \"{bin_name}\" from the Sequence Library");
+    let place = p.get("place").and_then(Value::as_bool).unwrap_or(false);
+    // adding and placing are one undo step
+    s.edit_group(&label, |s| {
+        let done = s.edit(&label, |pr, st| {
+            let r = merge(pr, &lib, &bin_name)?;
+            st.project_selection = vec![r.root];
+            Ok(r)
+        })?;
+        let mut out = json!({"item": done.root.0, "bin": done.bin.0, "items": done.added.iter().map(|i| i.0).collect::<Vec<_>>(), "reusedMedia": done.reused});
+        if place {
+            let mut req = json!({"item": done.root.0});
+            for k in ["time", "track"] {
+                if let Some(v) = p.get(k) {
+                    req[k] = v.clone();
+                }
+            }
+            out["placed"] = s.execute("timeline.place", req)?;
+        }
+        Ok(out)
+    })
 }
 
 fn list_cmd(s: &mut Session, _: &Value) -> Result<Value> {
@@ -337,7 +498,8 @@ fn list_cmd(s: &mut Session, _: &Value) -> Result<Value> {
                 let root = root_of(&p)?;
                 let q = p.item(root)?.as_sequence()?;
                 let sequences = p.items.values().filter(|i| i.as_sequence().is_some()).count();
-                Some(json!({"duration": q.duration().0, "seconds": q.duration().seconds(), "sequences": sequences, "items": p.items.len()}))
+                let kind = if p.notes == ADJUSTMENT { "adjustmentLayer" } else { "sequence" };
+                Some(json!({"kind": kind, "duration": q.duration().0, "seconds": q.duration().seconds(), "sequences": sequences, "items": p.items.len()}))
             });
             let mut v = json!({"name": e.name, "path": e.path.to_string_lossy(), "modified": e.modified});
             match info {
@@ -394,12 +556,12 @@ fn spec(
 }
 
 fn can_save(s: &Session) -> std::result::Result<(), String> {
-    sequence_to_save(s, &json!({})).map(|_| ()).map_err(|e| e.to_string())
+    target(s, &json!({})).map(|_| ()).map_err(|e| e.to_string())
 }
 
 pub fn commands() -> Vec<CommandSpec> {
     vec![
-        spec("seqlib.save", "Save to Sequence Library…", &["Sequence"], r#"{"item":id?,"name":str?,"overwrite":bool?}"#, can_save, save_cmd, false),
+        spec("seqlib.save", "Save to Sequence Library…", &["Sequence"], r#"{"item":id?,"clip":id?,"name":str?,"overwrite":bool?}"#, can_save, save_cmd, false),
         spec("seqlib.list", "Sequence Library", &[], "{}", always, list_cmd, false),
         spec("seqlib.insert", "Insert from Sequence Library", &[], r#"{"name":str,"place":bool?,"time":ticks?,"track":"V1"?}"#, always, insert_cmd, true),
         spec("seqlib.delete", "Delete from Sequence Library", &[], r#"{"name":str}"#, always, delete_cmd, false),
