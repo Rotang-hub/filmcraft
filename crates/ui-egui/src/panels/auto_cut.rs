@@ -375,7 +375,7 @@ fn finish(app: &mut FilmcraftApp, result: Result<Planned, String>, req: Option<V
 /// The game sound track, or "Auto" (empty): the view clip's linked sound.
 fn sound_combo(app: &mut FilmcraftApp, ui: &mut egui::Ui, id: &str, value: &mut String, names: &[String]) {
     let shown = if value.is_empty() { tl!("Auto").to_string() } else { value.clone() };
-    let r = crate::legacy_dropdown::Dropdown::from_id_salt(id.to_string()).width(64.0).selected_text(shown).show_ui(ui, |ui| {
+    let r = crate::fork_compat::Dropdown::from_id_salt(id.to_string()).width(64.0).selected_text(shown).show_ui(ui, |ui| {
         ui.selectable_value(value, String::new(), tl!("Auto"));
         for n in names {
             ui.selectable_value(value, n.clone(), n);
@@ -386,7 +386,7 @@ fn sound_combo(app: &mut FilmcraftApp, ui: &mut egui::Ui, id: &str, value: &mut 
 
 fn track_combo(app: &mut FilmcraftApp, ui: &mut egui::Ui, id: &str, value: &mut String, names: &[String]) {
     let shown = if value.is_empty() { "—".to_string() } else { value.clone() };
-    let r = crate::legacy_dropdown::Dropdown::from_id_salt(id.to_string()).width(56.0).selected_text(shown).show_ui(ui, |ui| {
+    let r = crate::fork_compat::Dropdown::from_id_salt(id.to_string()).width(56.0).selected_text(shown).show_ui(ui, |ui| {
         for n in names {
             ui.selectable_value(value, n.clone(), n);
         }
@@ -396,7 +396,7 @@ fn track_combo(app: &mut FilmcraftApp, ui: &mut egui::Ui, id: &str, value: &mut 
 
 /// The Make button (or the running job's progress), kept at the top so it is always in view.
 fn actions(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State) {
-    let t = app.tokens;
+    let t = crate::fork_compat::Tokens::of(ui);
     match st.job.clone() {
         Some(job) => {
             let (label, p) = {
@@ -434,7 +434,7 @@ fn actions(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State) {
 }
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
-    let t = app.tokens;
+    let t = crate::fork_compat::Tokens::of(ui);
     let mut st = state(app, ui.ctx());
     let before = st.settings.clone();
     if let Some(job) = st.job.clone() {
@@ -591,7 +591,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ui.horizontal(|ui| {
             ui.label(tl!("Edited sequence"));
             let shown = if st.settings.learn_from.is_empty() { tl!("Choose…").to_string() } else { st.settings.learn_from.clone() };
-            let r = crate::legacy_dropdown::Dropdown::from_id_salt("autoCut.learnFrom").width(160.0).selected_text(shown).show_ui(ui, |ui| {
+            let r = crate::fork_compat::Dropdown::from_id_salt("autoCut.learnFrom").width(160.0).selected_text(shown).show_ui(ui, |ui| {
                 for n in &others {
                     ui.selectable_value(&mut st.settings.learn_from, n.clone(), n);
                 }

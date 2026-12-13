@@ -23,7 +23,7 @@ impl Driver {
         session.execute("file.openDemoProject", json!({})).expect("demo project");
         session.execute("file.newSequence", json!({"name": "Views", "video": 3, "audio": 3})).expect("sequence");
         let (tx, rx) = channel();
-        let app = FilmcraftApp::new(session).with_control(rx);
+        let app = FilmcraftApp::new(session, &egui::Context::default()).with_control(rx);
         let snapshots = std::env::var_os("FILMCRAFT_UI_SNAPSHOT_DIR").map(std::path::PathBuf::from);
         let mut b = Harness::builder().with_size(egui::vec2(1600.0, 1300.0)).with_max_steps(10_000);
         if snapshots.is_some() {

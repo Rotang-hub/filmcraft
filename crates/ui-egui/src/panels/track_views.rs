@@ -201,7 +201,7 @@ pub fn key(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str) -> bool {
 }
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
-    let t = app.tokens;
+    let t = crate::fork_compat::Tokens::of(ui);
     let mut views = state(app, ui.ctx());
     let before = views.clone();
     let now = current(app);

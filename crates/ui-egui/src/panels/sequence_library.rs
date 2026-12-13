@@ -92,14 +92,6 @@ fn suggested_name(app: &FilmcraftApp) -> String {
         .unwrap_or_default()
 }
 
-/// Whether the Sequence Library can keep one of these timeline clips: an adjustment layer or a
-/// nested sequence.
-pub(crate) fn keepable(app: &FilmcraftApp, clips: &[&filmcraft_project::TrackItem]) -> bool {
-    clips.iter().any(|c| {
-        app.session.project.item(c.item).is_some_and(|i| i.as_sequence().is_some() || matches!(i.kind, filmcraft_project::ItemKind::AdjustmentLayer { .. }))
-    })
-}
-
 /// Show the panel with the save field open, named after what would be saved (Clip and Sequence
 /// menus' Save to Sequence Library…).
 pub(crate) fn begin_save(app: &mut FilmcraftApp, ctx: &egui::Context) {
@@ -107,11 +99,11 @@ pub(crate) fn begin_save(app: &mut FilmcraftApp, ctx: &egui::Context) {
     open_save(app, ctx, name, Value::Null);
 }
 
-/// The clip menu's Save to Sequence Library…: the first adjustment layer or nested sequence of
-/// the right-clicked selection.
-pub(crate) fn begin_save_for(app: &mut FilmcraftApp, ctx: &egui::Context, clips: &[&filmcraft_project::TrackItem]) {
+/// What the clip menu's Save to Sequence Library… saves: the first adjustment layer or nested
+/// sequence of `clips`, as its name and the `seqlib.save` params naming it.
+pub(crate) fn save_target(app: &FilmcraftApp, clips: &[&filmcraft_project::TrackItem]) -> Option<(String, Value)> {
     let pr = &app.session.project;
-    let found = clips.iter().find_map(|c| {
+    clips.iter().find_map(|c| {
         let it = pr.item(c.item)?;
         let named = |fallback: &str| if c.name.trim().is_empty() { fallback.to_string() } else { c.name.clone() };
         match it.kind {
@@ -119,10 +111,28 @@ pub(crate) fn begin_save_for(app: &mut FilmcraftApp, ctx: &egui::Context, clips:
             filmcraft_project::ItemKind::Sequence(_) => Some((it.name.clone(), json!({"item": c.item.0}))),
             _ => None,
         }
-    });
-    match found {
-        Some((name, what)) => open_save(app, ctx, name, what),
-        None => app.ui.status = tl!("Select an adjustment layer or a nested sequence clip").into(),
+    })
+}
+
+/// Save to Sequence Library… from a menu: `params` naming a clip (`clip`) or a sequence (`item`)
+/// from the clip menu, else what the selection holds.
+pub(crate) fn begin_save_with(app: &mut FilmcraftApp, ctx: &egui::Context, params: &Value) {
+    let what = json!({"clip": params.get("clip"), "item": params.get("item")});
+    let named = |app: &FilmcraftApp| -> Option<String> {
+        if let Some(c) = params.get("clip").and_then(Value::as_u64) {
+            let q = app.session.active_sequence()?;
+            let it = q.find_item(filmcraft_project::ClipId(c))?.1;
+            return save_target(app, &[it]).map(|x| x.0);
+        }
+        let i = params.get("item").and_then(Value::as_u64)?;
+        app.session.project.item(filmcraft_project::ItemId(i)).map(|x| x.name.clone())
+    };
+    match named(app) {
+        Some(name) => {
+            let what = Value::Object(what.as_object().cloned().unwrap_or_default().into_iter().filter(|(_, v)| !v.is_null()).collect());
+            open_save(app, ctx, name, what);
+        }
+        None => begin_save(app, ctx),
     }
 }
 
@@ -141,7 +151,7 @@ fn clock(seconds: f64) -> String {
 }
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
-    let t = app.tokens;
+    let t = crate::fork_compat::Tokens::of(ui);
     let mut st = ui.ctx().data(|d| d.get_temp::<State>(state_id())).unwrap_or_default();
     if st.read.is_none_or(|r| r.elapsed() > REFRESH) {
         refresh(app, &mut st);
@@ -210,7 +220,11 @@ fn save_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State) {
                 }
             });
             if exists {
-                ui.label(RichText::new(tl!("An entry with this name exists: Replace overwrites it, or type another name.")).small().color(app.tokens.text));
+                ui.label(
+                    RichText::new(tl!("An entry with this name exists: Replace overwrites it, or type another name."))
+                        .small()
+                        .color(crate::fork_compat::Tokens::of(ui).text),
+                );
             }
         }
         _ => {
@@ -226,7 +240,7 @@ fn save_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State) {
     }
 }
 
-fn entry_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State, i: usize, e: &Value, t: &crate::theme::Tokens) {
+fn entry_row(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State, i: usize, e: &Value, t: &crate::fork_compat::Tokens) {
     let name = e["name"].as_str().unwrap_or("").to_string();
     let id = |k: &str| format!("seqlib.entry.{i}.{k}");
     ui.add_space(4.0);

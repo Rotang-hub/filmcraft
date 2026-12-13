@@ -4,10 +4,10 @@
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 
+use craft_asr::transcribe::FixedTranscriber;
 use egui_kittest::Harness;
 use filmcraft_engine::Session;
 use filmcraft_project::{Transcript, Word};
-use filmcraft_speech::FixedTranscriber;
 use filmcraft_time::Tick;
 use filmcraft_ui_egui::FilmcraftApp;
 use filmcraft_ui_egui::control::ControlRequest;
@@ -63,10 +63,10 @@ fn naming_a_track_and_making_captions_places_head_captions() {
     let mut t = Transcript { language: "ko".into(), ..Default::default() };
     t.words.push(Word::new("안녕하세요", Tick::from_seconds_f64(0.2), Tick::from_seconds_f64(0.8)));
     t.normalize();
-    s.transcriber = Some(Arc::new(FixedTranscriber { transcript: t, id: "fixed".into() }));
+    s.transcriber = Some(Arc::new(FixedTranscriber { transcript: filmcraft_engine::transcript::to_asr(t), id: "fixed".into() }));
 
     let (tx, rx) = channel();
-    let app = FilmcraftApp::new(s).with_control(rx);
+    let app = FilmcraftApp::new(s, &egui::Context::default()).with_control(rx);
     let snapshots = std::env::var_os("FILMCRAFT_UI_SNAPSHOT_DIR").map(std::path::PathBuf::from);
     let mut b = Harness::builder().with_size(egui::vec2(1600.0, 1000.0)).with_max_steps(10_000);
     if snapshots.is_some() {

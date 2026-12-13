@@ -104,14 +104,14 @@ fn entry_path(s: &Session, cmd: &str, name: &str) -> Result<PathBuf> {
 }
 
 /// Read an entry's project.
-pub fn load(path: &Path) -> Result<Project> {
+pub fn load(s: &Session, path: &Path) -> Result<Project> {
     let meta = std::fs::metadata(path).map_err(|e| EngineError::Other(format!("{}: {e}", path.display())))?;
     if meta.len() > MAX_FILE_BYTES {
         return Err(EngineError::Other(format!("{}: too large for a library entry", path.display())));
     }
     let bytes = std::fs::read(path).map_err(|e| EngineError::Other(format!("{}: {e}", path.display())))?;
     let mut p = filmcraft_format::decode(&bytes).map_err(|e| EngineError::Other(format!("{}: {e}", path.display())))?.project;
-    crate::doc_path::absolutize(&mut p, path.to_str());
+    crate::doc_path::absolutize(&mut p, path.to_str(), crate::doc_path::FindMedia::of(s));
     Ok(p)
 }
 
@@ -461,7 +461,7 @@ pub fn merge(pr: &mut Project, lib: &Project, bin_name: &str) -> Result<Inserted
 fn insert_cmd(s: &mut Session, p: &Value) -> Result<Value> {
     let name = p.get("name").and_then(Value::as_str).ok_or_else(|| bad("seqlib.insert", "need a `name`"))?.to_string();
     let path = entry_path(s, "seqlib.insert", &name)?;
-    let lib = load(&path)?;
+    let lib = load(s, &path)?;
     let bin_name = path.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or(name);
     if lib.notes == ADJUSTMENT {
         let time = p.get("time").and_then(Value::as_i64).map(Tick);
@@ -494,7 +494,7 @@ fn list_cmd(s: &mut Session, _: &Value) -> Result<Value> {
     let list: Vec<Value> = entries(s)
         .into_iter()
         .map(|e| {
-            let info = load(&e.path).ok().and_then(|p| {
+            let info = load(s, &e.path).ok().and_then(|p| {
                 let root = root_of(&p)?;
                 let q = p.item(root)?.as_sequence()?;
                 let sequences = p.items.values().filter(|i| i.as_sequence().is_some()).count();
@@ -528,7 +528,7 @@ fn rename_cmd(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("seqlib.rename", format!("the library already has \"{to_name}\"")));
     }
     // the entry's sequence carries the entry's name
-    let mut lib = load(&from)?;
+    let mut lib = load(s, &from)?;
     let root = root_of(&lib);
     lib.name = to_name.clone();
     lib.root.name = to_name.clone();

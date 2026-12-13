@@ -38,7 +38,7 @@ pub fn up_button_drop(app: &FilmcraftApp, ui: &egui::Ui, r: Rect, v: &View, top:
     } else {
         return;
     };
-    ui.painter().rect_stroke(r, 3.0, Stroke::new(1.5, app.tokens.accent), StrokeKind::Inside);
+    ui.painter().rect_stroke(r, 3.0, Stroke::new(1.5, crate::fork_compat::Tokens::of(ui).accent), StrokeKind::Inside);
     if ui.input(|i| i.pointer.any_released()) {
         // the root bin is `null` to the command
         let parent = parent_bin(root, v.bin).filter(|p| *p != root.id).map(|p| p.0);

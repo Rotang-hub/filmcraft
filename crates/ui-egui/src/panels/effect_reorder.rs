@@ -76,7 +76,7 @@ pub fn finish(app: &mut FilmcraftApp, ui: &egui::Ui, clip: ClipId, headers: &[He
         return;
     };
     let (x0, x1) = headers.first().map_or((0.0, 0.0), |h| (h.rect.min.x, h.rect.max.x));
-    ui.painter().line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(2.0, app.tokens.accent));
+    ui.painter().line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(2.0, crate::fork_compat::Tokens::of(ui).accent));
     app.auto.add("effectControls.reorderLine", Rect::from_min_max(pos2(x0, y - 1.0), pos2(x1, y + 1.0)), "drop here");
     if released {
         actions.push(("effects.move".into(), json!({"clip": clip.0, "index": index, "to": to})));

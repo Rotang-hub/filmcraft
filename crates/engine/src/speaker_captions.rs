@@ -27,12 +27,12 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use craft_asr::transcribe::{self as asr, Options, Transcriber};
 use filmcraft_media::SharedSource;
 use filmcraft_project::graphic_design::GraphicMeta;
 use filmcraft_project::gtemplate::{ControlKind, layer_uid};
 use filmcraft_project::keyframe::{Param, ParamValue};
 use filmcraft_project::{ClipId, EffectInstance, Track, TrackId, TrackKind};
-use filmcraft_speech::{Options, Transcriber};
 use filmcraft_time::{Tick, TimeRange};
 
 use crate::commands::{CommandSpec, bad, f64_p, has_seq, str_p, track_p, u64_p};
@@ -172,7 +172,7 @@ pub fn audio_jobs(s: &Session, speakers: &[(TrackId, String, String)]) -> Result
 
 /// Mono 16 kHz audio of a job (None: the clip has no readable audio).
 fn job_audio(job: &AudioJob) -> Option<Vec<f32>> {
-    let sr = filmcraft_speech::SAMPLE_RATE;
+    let sr = asr::SAMPLE_RATE;
     let start = job.media_in.to_units_floor(sr as i64).max(0);
     let secs = job.media_len.seconds().clamp(0.0, MAX_SECONDS);
     let len = (secs * sr as f64) as usize;
@@ -185,7 +185,7 @@ fn job_audio(job: &AudioJob) -> Option<Vec<f32>> {
     if picked.is_empty() {
         return None;
     }
-    Some(filmcraft_speech::downmix(&picked))
+    Some(asr::downmix(&picked))
 }
 
 /// Transcribe one job and group its words into phrases of at most `max_chars` characters.
@@ -399,42 +399,39 @@ pub fn transcribe_jobs(
 /// Load the catalogue speech model `id` from the models folder (without a session: for a worker
 /// thread).
 pub fn load_model(id: &str) -> Result<std::sync::Arc<dyn Transcriber>> {
-    if filmcraft_speech::models::find(id).is_none() {
-        return Err(crate::transcript::speech_err(filmcraft_speech::SpeechError::UnknownModel(id.into())));
+    if asr::models::find(id).is_none() {
+        return Err(crate::transcript::speech_err(asr::SpeechError::UnknownModel(id.into())));
     }
-    if !filmcraft_speech::available() {
+    if !asr::available() {
         return Err(EngineError::Other(crate::transcript::NO_SPEECH.into()));
     }
     let dir = crate::transcript::models_dir().ok_or_else(|| EngineError::Other("no data directory for speech models".into()))?;
-    filmcraft_speech::load(&dir, id).map_err(crate::transcript::speech_err)
+    asr::load(&dir, id).map_err(crate::transcript::speech_err)
 }
 
 /// The speech models: (id, name, download size in bytes, installed).
 pub fn models() -> Vec<(&'static str, &'static str, u64, bool)> {
     let dir = crate::transcript::models_dir();
-    filmcraft_speech::models::catalogue()
-        .iter()
-        .map(|m| (m.id, m.name, m.size(), dir.as_ref().is_some_and(|d| filmcraft_speech::models::installed(d, m))))
-        .collect()
+    asr::models::catalogue().iter().map(|m| (m.id, m.name, m.size(), dir.as_ref().is_some_and(|d| asr::models::installed(d, m)))).collect()
 }
 
 /// The speech models, without checking which are installed (cheap).
 pub fn catalogue() -> Vec<(&'static str, &'static str, u64)> {
-    filmcraft_speech::models::catalogue().iter().map(|m| (m.id, m.name, m.size())).collect()
+    asr::models::catalogue().iter().map(|m| (m.id, m.name, m.size())).collect()
 }
 
 /// Whether this build can recognise speech and download models.
 pub fn speech_available() -> bool {
-    filmcraft_speech::available() && cfg!(feature = "speech-download")
+    asr::available() && cfg!(feature = "speech-download")
 }
 
 /// Download speech model `id` (`progress(done, total)` returning false cancels).
 pub fn download_model(id: &str, progress: &mut dyn FnMut(u64, u64) -> bool) -> Result<()> {
-    let m = filmcraft_speech::models::find(id).ok_or_else(|| crate::transcript::speech_err(filmcraft_speech::SpeechError::UnknownModel(id.into())))?;
+    let m = asr::models::find(id).ok_or_else(|| crate::transcript::speech_err(asr::SpeechError::UnknownModel(id.into())))?;
     let dir = crate::transcript::models_dir().ok_or_else(|| EngineError::Other("no data directory for speech models".into()))?;
     #[cfg(feature = "speech-download")]
     {
-        filmcraft_speech::models::download(&dir, m, &mut |done, total, _| progress(done, total)).map_err(crate::transcript::speech_err)
+        asr::models::download(&dir, m, &mut |done, total, _| progress(done, total)).map_err(crate::transcript::speech_err)
     }
     #[cfg(not(feature = "speech-download"))]
     {
@@ -451,7 +448,7 @@ pub fn default_spacing(s: &Session) -> f64 {
 fn by_speaker(s: &mut Session, p: &Value) -> Result<Value> {
     let speakers = speakers_p(s, p)?;
     let jobs = audio_jobs(s, &speakers)?;
-    let t = crate::transcript::transcriber(s, p)?;
+    let t = crate::transcript::transcriber_for(s, p)?;
     let max_chars = u64_p(p, "maxChars").map_or(MAX_CHARS, |n| n as usize);
     let phrases = transcribe_jobs(&*t, &jobs, str_p(p, "language"), max_chars, &mut |_, _, _| true)?;
     if phrases.is_empty() {

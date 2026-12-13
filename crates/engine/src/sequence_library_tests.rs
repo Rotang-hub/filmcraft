@@ -66,7 +66,7 @@ fn a_saved_sequence_comes_back_whole_in_another_project() {
     assert_eq!(list["entries"][0]["sequences"], 2, "Intro and the Inner nested in it: {list}");
 
     // another project: everything comes in under a bin named after the entry
-    s.execute("file.newProject", json!({"name": "Next"})).unwrap();
+    s.execute("file.newProject", json!({"name": "Next", "force": true})).unwrap();
     let before = s.project.items.len();
     let r = s.execute("seqlib.insert", json!({"name": "Intro"})).unwrap();
     let root = ItemId(r["item"].as_u64().unwrap());
@@ -192,7 +192,7 @@ fn an_adjustment_layer_is_kept_with_its_effects_and_placed_above_the_footage() {
     assert_eq!(s.project.items.len(), before);
 
     // another project's new sequence: the layer takes that sequence's frame size
-    s.execute("file.newProject", json!({"name": "Other"})).unwrap();
+    s.execute("file.newProject", json!({"name": "Other", "force": true})).unwrap();
     s.execute("file.newSequence", json!({"name": "Vertical", "width": 1080, "height": 1920})).unwrap();
     let r = s.execute("seqlib.insert", json!({"name": "Soft Blur", "time": 0})).unwrap();
     let q = s.active_sequence().unwrap();

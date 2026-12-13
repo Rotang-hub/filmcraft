@@ -105,6 +105,8 @@ pub fn grid(f: &VideoFrame) -> Option<Vec<f32>> {
             let scale = 255.0 / ((1u32 << (*bits).clamp(1, 16)) - 1) as f32;
             Box::new(move |x, yy| y.get(yy * w + x).map(|v| *v as f32 * scale))
         }
+        // a picture still on the GPU has no CPU pixels to measure
+        PixelData::Nv12(_) => return None,
     };
     let mut out = Vec::with_capacity(GRID_W * GRID_H);
     for gy in 0..GRID_H {

@@ -267,7 +267,7 @@ fn finish(app: &mut FilmcraftApp, job: Job) {
 }
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
-    let t = app.tokens;
+    let t = crate::fork_compat::Tokens::of(ui);
     let mut st = state(app, ui.ctx());
     let before = st.settings.clone();
     if let Some(dir) = PICKED.lock().unwrap_or_else(PoisonError::into_inner).take() {
@@ -308,7 +308,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             app.auto.add_response("speakerCaptions.browse", &r, tl!("Browse…"));
             if r.clicked() {
                 let at = Some(st.settings.template_dir.clone()).filter(|d| !d.is_empty());
-                app.pick_ui(FileDialog::Folder { at }, |_, paths| {
+                app.pick_ui_file_dialog(FileDialog::Folder { at }, |_, paths| {
                     if let Some(p) = paths.into_iter().next() {
                         *PICKED.lock().unwrap_or_else(PoisonError::into_inner) = Some(p);
                     }
@@ -356,7 +356,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ui.horizontal(|ui| {
             ui.label(tl!("Speech model"));
             let shown = models.iter().find(|m| m.0 == st.settings.model).map_or(st.settings.model.clone(), |m| m.1.to_string());
-            let r = crate::legacy_dropdown::Dropdown::from_id_salt("speakerCaptions.model").selected_text(shown).show_ui(ui, |ui| {
+            let r = crate::fork_compat::Dropdown::from_id_salt("speakerCaptions.model").selected_text(shown).show_ui(ui, |ui| {
                 for (id, name, size, installed) in &models {
                     let label = format!("{name} ({} MB){}", size / 1_000_000, if *installed == Some(true) { " ✓" } else { "" });
                     ui.selectable_value(&mut st.settings.model, (*id).to_string(), label);
@@ -423,7 +423,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             let r = ui.button(tl!("Export Caption Text…"));
             app.auto.add_response("speakerCaptions.export", &r, tl!("Export Caption Text…"));
             if r.clicked() {
-                app.pick_ui(FileDialog::save_as(tl!("Caption text"), &["txt"], "captions.txt"), |app, paths| {
+                app.pick_ui_file_dialog(FileDialog::save_as(tl!("Caption text"), &["txt"], "captions.txt"), |app, paths| {
                     if let Some(p) = paths.first() {
                         app.ui.status = match app.session.execute("captions.exportText", json!({"path": p})) {
                             Ok(r) => tlf!("Exported {n} captions", n = r["captions"].as_u64().unwrap_or(0)),
@@ -435,7 +435,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             let r = ui.button(tl!("Import Corrected Text…"));
             app.auto.add_response("speakerCaptions.import", &r, tl!("Import Corrected Text…"));
             if r.clicked() {
-                app.pick_ui(FileDialog::open_file(tl!("Caption text"), &["txt"]), |app, paths| {
+                app.pick_ui_file_dialog(FileDialog::open_file(tl!("Caption text"), &["txt"]), |app, paths| {
                     if let Some(p) = paths.first() {
                         app.ui.status = match app.session.execute("captions.importText", json!({"path": p})) {
                             Ok(r) => tlf!("Corrected {n} captions", n = r["changed"].as_u64().unwrap_or(0)),

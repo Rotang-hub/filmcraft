@@ -171,7 +171,7 @@ fn reason_text(r: &str) -> &'static str {
     }
 }
 
-fn folders(app: &mut FilmcraftApp, ui: &mut egui::Ui, t: &crate::theme::Tokens) {
+fn folders(app: &mut FilmcraftApp, ui: &mut egui::Ui, t: &crate::fork_compat::Tokens) {
     ui.label(RichText::new(tl!("Music folders")).strong());
     let list = bgm::library(&mut app.session).folders.clone();
     if list.is_empty() {
@@ -200,7 +200,7 @@ fn folders(app: &mut FilmcraftApp, ui: &mut egui::Ui, t: &crate::theme::Tokens) 
 }
 
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
-    let t = app.tokens;
+    let t = crate::fork_compat::Tokens::of(ui);
     let mut st = ui.ctx().data(|d| d.get_temp::<State>(state_id())).unwrap_or_default();
     if let Some(job) = st.job.clone() {
         let done = lock(&job).done.take();
@@ -221,7 +221,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             let r = ui.add_enabled(idle, egui::Button::new(tl!("Add Folder…")));
             app.auto.add_response("bgm.addFolder", &r, tl!("Add Folder…"));
             if r.clicked() {
-                app.pick_ui(FileDialog::Folder { at: None }, |app, paths| {
+                app.pick_ui_file_dialog(FileDialog::Folder { at: None }, |app, paths| {
                     if let Some(p) = paths.first()
                         && let Err(e) = app.session.execute("bgm.folders", json!({"add": p}))
                     {
@@ -314,7 +314,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     ui.ctx().data_mut(|d| d.insert_temp(state_id(), st));
 }
 
-fn picks(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State, t: &crate::theme::Tokens) {
+fn picks(app: &mut FilmcraftApp, ui: &mut egui::Ui, st: &mut State, t: &crate::fork_compat::Tokens) {
     let range = st.range;
     for (i, p) in st.picks.clone().iter().enumerate() {
         ui.add_space(4.0);

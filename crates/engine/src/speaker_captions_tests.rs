@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::Session;
+use craft_asr::transcribe::FixedTranscriber;
 use filmcraft_project::{Transcript, Word};
-use filmcraft_speech::FixedTranscriber;
 
 fn sec(x: f64) -> Tick {
     Tick::from_seconds_f64(x)
@@ -27,7 +27,7 @@ fn session(words: &[(&str, f64, f64)]) -> (Session, tempfile::TempDir) {
         t.words.push(Word::new(*text, sec(*a), sec(*b)));
     }
     t.normalize();
-    s.transcriber = Some(Arc::new(FixedTranscriber { transcript: t, id: "fixed".into() }));
+    s.transcriber = Some(Arc::new(FixedTranscriber { transcript: crate::transcript::to_asr(t), id: "fixed".into() }));
     // one clip on A1 speaks (the fake transcriber hears the same words in every clip)
     s.edit_sequence("test", |q, _, _| {
         for it in q.audio_tracks[0].items.iter_mut().skip(1) {
