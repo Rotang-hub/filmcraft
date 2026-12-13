@@ -40,7 +40,8 @@ fn preset_tree(presets: &[EffectPreset], filter: &str) -> PresetNode {
         if !crate::i18n::matches_query(&p.name, filter) {
             continue;
         }
-        let parts: Vec<&str> = p.name.split(" ▸ ").map(str::trim).filter(|s| !s.is_empty()).collect();
+        // fork: a preset's own folder (presets imported before upstream's `" ▸ "` names) comes first
+        let parts: Vec<&str> = p.folder.split('/').chain(p.name.split(" ▸ ")).map(str::trim).filter(|s| !s.is_empty()).collect();
         root.insert(&parts, i);
     }
     root
@@ -84,11 +85,15 @@ pub(super) fn preset_rows(app: &FilmcraftApp, filter: &str) -> Vec<super::effect
 /// Run a Presets-bin action.
 pub fn run(app: &mut FilmcraftApp, ctx: &egui::Context, cmd: &str, name: &str) {
     match cmd {
-        "presets.apply" => {
-            if let Err(e) = app.session.execute(cmd, json!({"preset": name})) {
-                app.ui.status = e.to_string();
+        "presets.apply" => match app.session.execute(cmd, json!({"preset": name})) {
+            // fork: say what was applied, so a double-click visibly did something
+            Ok(v) => {
+                let n = v["applied"].as_u64().unwrap_or(0);
+                let shown = name.rsplit(" ▸ ").next().unwrap_or(name);
+                app.ui.status = tlf!("Applied {preset} to {n} clips", preset = crate::i18n::t(shown), n);
             }
-        }
+            Err(e) => app.ui.status = e.to_string(),
+        },
         "presets.delete" => {
             if let Err(e) = app.session.execute(cmd, json!({"name": name})) {
                 app.ui.status = e.to_string();

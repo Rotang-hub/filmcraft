@@ -77,15 +77,20 @@ fn naming_a_track_and_making_captions_places_head_captions() {
         app
     });
     let mut d = Driver { harness, tx };
+    // Korean captions: the headless fonts have no Hangul, so it draws as boxes
+    d.harness.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
     d.frames(4);
     d.ok("ui.menu.invoke", json!({"id": "window.panel.SpeakerCaptions"}));
     d.frames(3);
-    d.ok("ui.click", json!({"id": "speakerCaptions.folder"}));
+    d.ok("ui.focus", json!({"id": "speakerCaptions.folder"}));
+    d.frames(1);
     d.ok("ui.type", json!({"text": dir.path().to_string_lossy()}));
-    d.ok("ui.click", json!({"id": "speakerCaptions.name.A1"}));
+    d.ok("ui.focus", json!({"id": "speakerCaptions.name.A1"}));
+    d.frames(1);
     d.ok("ui.type", json!({"text": "Ann"}));
     // a note on another track (a call recording): no preset, so no captions from it
-    d.ok("ui.click", json!({"id": "speakerCaptions.name.A2"}));
+    d.ok("ui.focus", json!({"id": "speakerCaptions.name.A2"}));
+    d.frames(1);
     d.ok("ui.type", json!({"text": "Ann의 디스코드"}));
     d.frames(2);
     if let Some(dir) = &snapshots {

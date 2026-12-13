@@ -515,8 +515,17 @@ fn apply_effect(app: &mut FilmcraftApp, spot: &Spot, effect: &str) {
         };
         (l.clip, transition)
     };
+    // fork: a preset dropped on one of the selected clips goes to all of them
+    let selected = app.session.state.selection.clone();
+    let to_selection = effect.starts_with("preset:") && selected.contains(&clip);
     let result = if let Some(name) = effect.strip_prefix("preset:") {
-        app.session.execute("presets.apply", json!({"preset": name, "clips": [clip.0]}))
+        let clips: Vec<u64> = if to_selection { selected.iter().map(|c| c.0).collect() } else { vec![clip.0] };
+        let r = app.session.execute("presets.apply", json!({"preset": name, "clips": clips}));
+        if let Ok(v) = &r {
+            let n = v["applied"].as_u64().unwrap_or(0);
+            app.ui.status = tlf!("Applied {preset} to {n} clips", preset = crate::i18n::t(name), n);
+        }
+        r
     } else if let Some(name) = effect.strip_prefix(crate::drag::LUMETRI_PRESET_PREFIX) {
         app.session.execute("lumetri.applyPreset", json!({"name": name, "clips": [clip.0]}))
     } else if let Some(params) = transition {
@@ -525,6 +534,7 @@ fn apply_effect(app: &mut FilmcraftApp, spot: &Spot, effect: &str) {
         app.session.execute("effects.apply", json!({"effect": effect, "clips": [clip.0]}))
     };
     match result {
+        Ok(_) if to_selection => {}
         Ok(_) => {
             if let Err(e) = app.session.execute("timeline.select", json!({"clips": [clip.0]})) {
                 fail(app, e);

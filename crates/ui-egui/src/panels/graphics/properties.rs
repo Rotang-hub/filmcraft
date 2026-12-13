@@ -897,7 +897,7 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
             });
     });
     for (command, params) in actions {
-        if let Err(error) = app.session.execute(&command, params) {
+        if let Err(error) = crate::panels::multi_edit::execute(&mut app.session, &command, params) {
             app.ui.status = error.to_string();
         }
     }

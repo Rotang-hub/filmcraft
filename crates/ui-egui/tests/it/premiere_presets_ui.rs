@@ -107,7 +107,7 @@ fn premiere_presets_import_into_folders() {
     d.ok("engine.execute", json!({"command": "timeline.select", "params": {"clips": [clip]}}));
     d.ok("ui.click", json!({"id": "effects.preset.Pack ▸ Slides ▸ Pack Spin", "button": "right"}));
     d.frames(2);
-    d.ok("ui.click", json!({"id": "effects.presetMenu.Pack ▸ Slides ▸ Pack Spin.apply"}));
+    d.ok("ui.click", json!({"id": "effects.presetMenu.apply"}));
     d.frames(2);
     let q = d.harness.state().session.active_sequence().unwrap();
     let it = q.find_item(filmcraft_project::ClipId(clip)).unwrap().1;

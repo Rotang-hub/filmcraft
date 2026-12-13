@@ -179,6 +179,10 @@ pub(crate) fn effect_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipI
     let mut save = false;
     let mut clear = false;
     let mut reset = false;
+    // fork: an added effect moves up or down among the added effects (`effects.move`)
+    let slots: Vec<usize> = (0..it.effects.len()).filter(|i| it.effects.get(*i).is_some_and(filmcraft_engine::effect_order::movable)).collect();
+    let place = slots.iter().position(|i| i == idx);
+    let mut move_to: Option<usize> = None;
     let mut apply_preset: Option<String> = None;
     let fx_id = effect.effect.clone();
     let presets: Vec<String> = app.session.presets.all().into_iter().filter(|p| p.effects.iter().any(|x| x.effect == fx_id)).map(|p| p.name).collect();
@@ -198,11 +202,29 @@ pub(crate) fn effect_menu(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipI
             }
         });
         reset = MenuItem::new(tl!("Reset Effect")).automation_key(format!("effectControls.effect.{}.resetEffect", effect.effect)).show(ui).ran;
+        if let Some(at) = place {
+            ui.separator();
+            let up = MenuItem::new(tl!("Move Effect Up")).automation_key(format!("effectControls.effect.{}.moveUp", effect.effect)).enabled(at > 0);
+            if up.show(ui).ran {
+                move_to = Some(at.saturating_sub(1));
+            }
+            let down = MenuItem::new(tl!("Move Effect Down"))
+                .automation_key(format!("effectControls.effect.{}.moveDown", effect.effect))
+                .enabled(at + 1 < slots.len());
+            if down.show(ui).ran {
+                move_to = Some(at + 1);
+            }
+        }
         if !def.intrinsic {
             ui.separator();
             clear = MenuItem::new(tl!("Clear")).show(ui).ran;
         }
     });
+    if let Some(to) = move_to
+        && let Err(err) = app.session.execute("effects.move", json!({"clip": clip.0, "index": idx, "to": to}))
+    {
+        app.ui.status = err.to_string();
+    }
     if save {
         crate::panels::presets::open_save(app, ui.ctx(), clip.0, vec![*idx], def.name);
     }
@@ -295,8 +317,9 @@ pub(crate) fn handle_events(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: Cli
             }
             _ => None,
         };
+        // fork: a row's change goes to every selected clip (`multi_edit`)
         if let Some((name, args)) = command
-            && let Err(err) = app.session.execute(name, args)
+            && let Err(err) = crate::panels::multi_edit::execute(&mut app.session, name, args)
         {
             app.ui.status = err.to_string();
         }

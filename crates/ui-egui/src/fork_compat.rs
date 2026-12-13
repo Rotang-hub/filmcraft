@@ -54,25 +54,9 @@ impl Tokens {
     }
 }
 
-/// A drop-down: egui's combo box under the names the fork's panels use.
-pub struct Dropdown<'a>(egui::ComboBox<'a>);
-
-impl Dropdown<'_> {
-    pub fn from_id_salt(id: impl std::hash::Hash + std::fmt::Debug) -> Self {
-        Self(egui::ComboBox::from_id_salt(id))
-    }
-    #[must_use]
-    pub fn width(self, w: f32) -> Self {
-        Self(self.0.width(w))
-    }
-    #[must_use]
-    pub fn selected_text(self, text: impl Into<egui::WidgetText>) -> Self {
-        Self(self.0.selected_text(text))
-    }
-    pub fn show_ui<R>(self, ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<Option<R>> {
-        self.0.show_ui(ui, add)
-    }
-}
+/// A drop-down for the fork's panels: the closure-based one upstream keeps for its egui panels
+/// (`legacy_dropdown.rs`), whose menu grows back while open.
+pub(crate) use crate::legacy_dropdown::Dropdown;
 
 /// Start dragging `payload` from `response` (a fork panel's own row), as the framework's lists do.
 pub(crate) fn start_drag(ui: &egui::Ui, response: &egui::Response, payload: DragPayload, app: &crate::FilmcraftApp) {

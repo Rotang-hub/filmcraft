@@ -184,7 +184,7 @@ fn folders(app: &mut FilmcraftApp, ui: &mut egui::Ui, t: &crate::fork_compat::To
     let mut remove = None;
     for (i, f) in list.iter().enumerate() {
         ui.horizontal(|ui| {
-            let r = ui.small_button("✕").on_hover_text(tl!("Remove folder"));
+            let r = ui.small_button(tl!("Remove")).on_hover_text(tl!("Remove folder"));
             app.auto.add_response(&format!("bgm.folder.remove.{i}"), &r, tl!("Remove folder"));
             if r.clicked() {
                 remove = Some(f.clone());
@@ -272,7 +272,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         });
         for (project, seq, n) in &learned {
             let name = std::path::Path::new(project).file_stem().map_or_else(|| tl!("Unsaved project").to_string(), |s| s.to_string_lossy().to_string());
-            ui.label(RichText::new(tlf!("{project} ▸ {sequence}: {n} scenes", project = name, sequence = seq, n = n)).small().color(t.text_dim));
+            ui.label(RichText::new(tlf!("{project} › {sequence}: {n} scenes", project = name, sequence = seq, n = n)).small().color(t.text_dim));
         }
         ui.add_space(6.0);
         ui.separator();

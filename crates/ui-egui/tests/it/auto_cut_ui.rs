@@ -124,7 +124,7 @@ fn learning_from_an_edit_saves_a_style_that_the_cut_then_uses() {
     let raw = s.state.active_sequence.unwrap();
     let v1 = s.active_sequence().unwrap().video_tracks[0].items.clone();
     // the edit: the first 1.5 s of V1's first clip
-    s.execute("file.newSequence", json!({"name": "편집본"})).unwrap();
+    s.execute("file.newSequence", json!({"name": "Edited cut"})).unwrap();
     s.edit_sequence("edit", |q, ctx, _| {
         let mut c = v1[0].clone();
         c.id = ClipId(ctx.alloc());
@@ -139,7 +139,7 @@ fn learning_from_an_edit_saves_a_style_that_the_cut_then_uses() {
     let file = dir.path().join("auto_cut.json");
     std::fs::write(
         &file,
-        json!({"people": [{"name": "A", "video": "V1", "audio": "A1"}, {"name": "B", "video": "V2", "audio": "A2"}], "learnFrom": "편집본", "motion": false})
+        json!({"people": [{"name": "A", "video": "V1", "audio": "A1"}, {"name": "B", "video": "V2", "audio": "A2"}], "learnFrom": "Edited cut", "motion": false})
             .to_string(),
     )
     .unwrap();

@@ -639,10 +639,12 @@ fn app_creator(
             // A project opened at launch shows in the editor, whatever page the last session left.
             app.ui.mode = filmcraft_ui_egui::state::Mode::Edit;
         }
-        let mut app = FilmcraftApp::new(session);
         // Fork: a custom build updates from its own source (update.bat); the official updater
         // would replace it with a release that lacks the fork's features
         app.set_startup_update_check(false);
+        // Fork: audio clips show no name strip (the waveform stays uncovered); the wrench menu's
+        // Show Audio Names turns it back on
+        app.ui.timeline.show_audio_names = false;
         if let Some(health) = session_notice {
             // Updated by ArtCraft Launcher, never by the stable updater.
             app.disable_updates();

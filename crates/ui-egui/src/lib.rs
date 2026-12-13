@@ -49,6 +49,7 @@ pub mod agents;
 pub mod appearance;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fork_compat;
+mod legacy_dropdown;
 // Kept for readers not yet migrated: automation::Registry; remove when they migrate
 pub mod automation;
 pub mod control;

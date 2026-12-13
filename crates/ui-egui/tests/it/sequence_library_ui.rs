@@ -20,7 +20,8 @@ fn the_panel_saves_a_sequence_and_places_it_back() {
     d.frames(3);
     d.click("seqlib.save");
     d.frames(2);
-    d.click("seqlib.saveName");
+    d.ok("ui.focus", json!({"id": "seqlib.saveName"}));
+    d.frames(2);
     d.ok("ui.key", json!({"key": "Cmd+A"}));
     d.ok("ui.type", json!({"text": "My Intro"}));
     d.frames(2);

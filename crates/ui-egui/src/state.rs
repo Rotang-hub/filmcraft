@@ -250,7 +250,7 @@ impl Default for TimelineView {
             show_video_names: true,
             // Fork change: audio clip names start hidden so they don't cover the waveforms
             // (the wrench menu's Show Audio Names still turns them on).
-            show_audio_names: false,
+            show_audio_names: true,
             follow: true,
             track_lanes: Default::default(),
         }

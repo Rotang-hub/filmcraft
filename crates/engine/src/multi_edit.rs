@@ -236,7 +236,15 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
 
 /// Whether a change to `clip` by `cmd` should go to the whole selection.
 pub fn applies(s: &Session, cmd: &str, clip: Option<u64>) -> bool {
-    COMMANDS.contains(&cmd) && s.state.selection.len() > 1 && clip.is_some_and(|c| s.state.selection.contains(&ClipId(c)))
+    let Some(clip) = clip.map(ClipId).filter(|c| COMMANDS.contains(&cmd) && s.state.selection.len() > 1 && s.state.selection.contains(c)) else {
+        return false;
+    };
+    // another selected clip of the same kind (a video clip's linked audio has none of its
+    // properties, so a change to the video clip alone stays the plain command)
+    let Some(q) = s.active_sequence() else { return false };
+    let kind = |c: ClipId| q.find_item(c).and_then(|(t, _)| q.track(t)).map(|t| t.kind);
+    let mine = kind(clip);
+    mine.is_some() && s.state.selection.iter().any(|c| *c != clip && kind(*c) == mine)
 }
 
 #[cfg(test)]

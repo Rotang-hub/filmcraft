@@ -83,9 +83,7 @@ pub mod workspaces;
 pub mod auto_cut;
 pub mod bgm;
 pub mod effect_bins;
-pub mod effect_reorder;
 pub mod multi_edit;
-// pub mod project_drop_out;  (fork: being ported to the new Project panel)
 pub mod sequence_library;
 pub mod speaker_captions;
 pub mod track_views;

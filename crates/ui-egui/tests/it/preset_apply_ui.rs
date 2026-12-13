@@ -77,7 +77,7 @@ fn a_preset_goes_to_every_selected_clip() {
     d.ok("engine.execute", json!({"command": "timeline.select", "params": {"clips": [clips[0], clips[1]]}}));
     d.ok("ui.click", json!({"id": "effects.preset.Blur In", "button": "right"}));
     d.frames(2);
-    d.ok("ui.click", json!({"id": "effects.presetMenu.Blur In.apply"}));
+    d.ok("ui.click", json!({"id": "effects.presetMenu.apply"}));
     d.frames(2);
     assert!(d.effects(clips[0]).contains(&"gaussian_blur".to_string()));
     assert!(d.effects(clips[1]).contains(&"gaussian_blur".to_string()));

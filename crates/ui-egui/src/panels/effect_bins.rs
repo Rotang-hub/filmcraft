@@ -150,6 +150,13 @@ pub fn rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> Option<A
         // when it holds a match
         let key = format!("custom:{}", bin.name);
         let mut open = (!filter.is_empty() && !shown.is_empty()) || app.ui.expanded_fx.contains(&key);
+        // The panel's layout measures its body before it draws it, in the same pass: while it
+        // measures, the rows only take their room, so their widgets are made (and answer) once.
+        if craft::ui::runtime::measure::active(ui.ctx()) {
+            let n = 1 + if open { shown.len() } else { 0 };
+            ui.allocate_space(vec2(ui.available_width(), 20.0 * n as f32));
+            continue;
+        }
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::click());
         let top = r.min.y;
         if resp.hovered() {
@@ -160,16 +167,16 @@ pub fn rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> Option<A
         folder(ui.painter(), pos2(x + 18.0, r.center().y), t.focus);
         ui.painter().text(pos2(x + 30.0, r.center().y), Align2::LEFT_CENTER, &bin.name, Tokens::ui(12.0), t.text);
         ui.painter().text(pos2(r.max.x - 8.0, r.center().y), Align2::RIGHT_CENTER, bin.effects.len().to_string(), Tokens::ui(10.5), t.text_dim);
-        app.auto.add(&format!("effects.bin.{}", bin.name), r, &bin.name);
+        app.auto.add_response(&format!("effects.bin.{}", bin.name), &resp, &bin.name);
         resp.context_menu(|ui| {
             let b = ui.button(tl!("Rename…"));
-            app.auto.add("effects.binMenu.rename", b.rect, "Rename…");
+            app.auto.add_response("effects.binMenu.rename", &b, "Rename…");
             if b.clicked() {
                 open_dialog(ui.ctx(), Naming::Rename(bin.name.clone()), bin.name.clone());
                 ui.close();
             }
             let b = ui.button(tl!("Delete Bin"));
-            app.auto.add("effects.binMenu.delete", b.rect, "Delete Bin");
+            app.auto.add_response("effects.binMenu.delete", &b, "Delete Bin");
             if b.clicked() {
                 remove = Some((bin.name.clone(), String::new()));
                 ui.close();
@@ -188,13 +195,13 @@ pub fn rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> Option<A
                 if let Some(name) = e.strip_prefix(PRESET) {
                     // an effect preset: drag onto a clip, double-click applies it
                     let resp = entry_row(app, ui, &t, &label(e), "preset", e);
-                    app.auto.add(&format!("effects.binItem.{}.{e}", bin.name), resp.rect, name);
+                    app.auto.add_response(&format!("effects.binItem.{}.{e}", bin.name), &resp, name);
                     if resp.double_clicked() {
                         apply = Some(Apply::Preset(name.to_string()));
                     }
                     resp.context_menu(|ui| {
                         let b = ui.button(tl!("Remove from Bin"));
-                        app.auto.add("effects.binItemMenu.remove", b.rect, "Remove from Bin");
+                        app.auto.add_response("effects.binItemMenu.remove", &b, "Remove from Bin");
                         if b.clicked() {
                             remove = Some((bin.name.clone(), e.clone()));
                             ui.close();
@@ -208,14 +215,14 @@ pub fn rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> Option<A
                         if resp.double_clicked() {
                             apply = Some(Apply::Lumetri(name.to_string()));
                         }
-                        app.auto.add(&format!("effects.binItem.{}.{e}", bin.name), resp.rect, name);
+                        app.auto.add_response(&format!("effects.binItem.{}.{e}", bin.name), &resp, name);
                         resp
                     }
                     None => {
                         let Some(d) = filmcraft_project::find_effect(e) else { continue };
                         let transition = matches!(d.kind, filmcraft_project::EffectKind::VideoTransition | filmcraft_project::EffectKind::AudioTransition);
                         let resp = entry_row(app, ui, &t, d.name, if transition { "transition" } else { "effect" }, d.id);
-                        app.auto.add(&format!("effects.binItem.{}.{}", bin.name, d.id), resp.rect, d.name);
+                        app.auto.add_response(&format!("effects.binItem.{}.{}", bin.name, d.id), &resp, d.name);
                         if resp.double_clicked() {
                             apply = Some(Apply::Effect(d.id.to_string()));
                         }
@@ -224,7 +231,7 @@ pub fn rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> Option<A
                 };
                 resp.context_menu(|ui| {
                     let b = ui.button(tl!("Remove from Bin"));
-                    app.auto.add("effects.binItemMenu.remove", b.rect, "Remove from Bin");
+                    app.auto.add_response("effects.binItemMenu.remove", &b, "Remove from Bin");
                     if b.clicked() {
                         remove = Some((bin.name.clone(), e.clone()));
                         ui.close();
@@ -239,14 +246,14 @@ pub fn rows(app: &mut FilmcraftApp, ui: &mut egui::Ui, filter: &str) -> Option<A
             drop_into = Some((bin.name.clone(), effect));
         }
     }
-    if let Some((bin, effect)) = drop_into {
-        if run(app, "effects.addToBin", json!({"bin": bin, "effect": effect})) {
-            let key = format!("custom:{bin}");
-            if !app.ui.expanded_fx.contains(&key) {
-                app.ui.expanded_fx.push(key);
-            }
-            app.ui.status = tlf!("Added to \"{bin}\"", bin = bin);
+    if let Some((bin, effect)) = drop_into
+        && run(app, "effects.addToBin", json!({"bin": bin, "effect": effect}))
+    {
+        let key = format!("custom:{bin}");
+        if !app.ui.expanded_fx.contains(&key) {
+            app.ui.expanded_fx.push(key);
         }
+        app.ui.status = tlf!("Added to \"{bin}\"", bin = bin);
     }
     match remove {
         Some((bin, e)) if e.is_empty() => {

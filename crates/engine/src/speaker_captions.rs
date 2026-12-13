@@ -431,7 +431,21 @@ pub fn download_model(id: &str, progress: &mut dyn FnMut(u64, u64) -> bool) -> R
     let dir = crate::transcript::models_dir().ok_or_else(|| EngineError::Other("no data directory for speech models".into()))?;
     #[cfg(feature = "speech-download")]
     {
-        asr::models::download(&dir, m, &mut |done, total, _| progress(done, total)).map_err(crate::transcript::speech_err)
+        use std::sync::atomic::Ordering;
+        // the verified downloader the Text panel uses, on a worker; this thread reports its bytes
+        // and passes on a cancel
+        let prog = filmcraft_export::Progress::default();
+        let result = std::thread::scope(|scope| {
+            let worker = scope.spawn(|| crate::speech_models::fetch(&dir, m, &prog));
+            while !worker.is_finished() {
+                if !progress(prog.done.load(Ordering::Relaxed), prog.total.load(Ordering::Relaxed)) {
+                    prog.cancel.store(true, Ordering::Relaxed);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            worker.join().unwrap_or_else(|_| Err("the download stopped unexpectedly".to_string()))
+        });
+        result.map_err(EngineError::Other)
     }
     #[cfg(not(feature = "speech-download"))]
     {

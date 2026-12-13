@@ -3753,8 +3753,8 @@
 	Show and hear every track	모든 트랙 보기·듣기
 	Show All Tracks	모든 트랙 표시
 	Now: show {video} · hear {audio}	현재: 보기 {video} · 듣기 {audio}
-	▾ Setup	▾ 설정
-	▸ Setup	▸ 설정
+	Hide Setup	설정 숨기기
+	Show Setup	설정 보기
 	Setup	설정
 	Button:	버튼:
 	optional	선택 사항
@@ -3902,7 +3902,7 @@
 	tempo fits the scene (nothing learned yet)	장면 분위기에 맞는 템포 (아직 배운 게 없음)
 	you used it for a scene like this	비슷한 장면에 직접 쓴 곡
 	{failed} files could not be read	{failed}개 파일은 읽지 못함
-	{project} ▸ {sequence}: {n} scenes	{project} ▸ {sequence}: 장면 {n}개
+	{project} › {sequence}: {n} scenes	{project} › {sequence}: 장면 {n}개
 	{removed} gone from the folders	{removed}곡은 폴더에서 사라짐
 	{songs} songs measured · {samples} scenes learned	분석한 곡 {songs}개 · 배운 장면 {samples}개
 	{total} songs in the library ({n} measured now)	라이브러리에 {total}곡 (이번에 {n}곡 분석)
@@ -3936,3 +3936,6 @@
 	AV1 2160p 4K Ultra HD	AV1 2160p 4K Ultra HD
 	AV1 1920×1080, VBR 1 pass, 14 Mbps target, AAC 320 kbps	AV1 1920×1080, VBR 1패스, 목표 14 Mbps, AAC 320 kbps
 	AV1 3840×2160, VBR 1 pass, 35 Mbps target, AAC 320 kbps	AV1 3840×2160, VBR 1패스, 목표 35 Mbps, AAC 320 kbps
+	Move Effect Up	효과 위로 이동
+	Move Effect Down	효과 아래로 이동
+	Centering Grid	중앙 격자

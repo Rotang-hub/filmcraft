@@ -30,7 +30,8 @@ pub(crate) fn run<V>(app: &mut FilmcraftApp, event: &EditEvent<V>, command: &str
         params.insert("merge".into(), Value::from(merge_key));
         params.insert("begin".into(), Value::from(begin));
     }
-    app.session.execute(command, Value::Object(params)).map_err(|e| e.to_string())
+    // fork: a change of a graphic's property goes to the same property of every selected graphic
+    crate::panels::multi_edit::execute(&mut app.session, command, Value::Object(params)).map_err(|e| e.to_string())
 }
 
 /// Records the undo mark of a gesture without running a command: Begin records the mark under

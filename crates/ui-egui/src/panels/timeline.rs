@@ -23,6 +23,7 @@ mod clips;
 mod drops;
 mod edits;
 mod empty;
+mod fade_handles;
 pub(super) mod lines;
 mod menus;
 pub(super) mod model;
@@ -358,5 +359,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         app.ui.status = craft::ui::runtime::env::Env::of(ui).words::<craft::timeline::ui::TimecodeWords>().message(error);
     }
     edits::apply(app, &ctx, output.edits);
+    // fork: Premiere-style fade handles over the clips
+    fade_handles::overlay(app, ui, seq, rect);
     menus::show(app, ui, &response);
 }

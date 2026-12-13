@@ -175,6 +175,10 @@ fn multicam_here(app: &FilmcraftApp) -> bool {
 /// Returns whether the key was taken (also for a button with no tracks, which only says so).
 pub fn key(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str) -> bool {
     let Some(n) = id.strip_prefix("multicam.selectCamera").and_then(|n| n.parse::<usize>().ok()) else { return false };
+    // a digit typed into a text field is text, not a view button
+    if ctx.text_edit_focused() {
+        return false;
+    }
     if !matches!(app.ui.focused, crate::PanelKind::Timeline | crate::PanelKind::TrackViews) || multicam_here(app) || app.session.active_sequence().is_none() {
         return false;
     }
@@ -255,7 +259,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         ui.separator();
 
         // ---- setup: which tracks each button shows and plays
-        let r = ui.selectable_label(views.setup_open, if views.setup_open { tl!("▾ Setup") } else { tl!("▸ Setup") });
+        let r = ui.selectable_label(views.setup_open, if views.setup_open { tl!("Hide Setup") } else { tl!("Show Setup") });
         app.auto.add_response("trackViews.setup", &r, tl!("Setup"));
         if r.clicked() {
             views.setup_open = !views.setup_open;

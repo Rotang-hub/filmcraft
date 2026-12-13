@@ -173,7 +173,8 @@ fn number_keys_press_the_view_buttons_in_the_timeline() {
     press(&mut d, egui::Key::Num2);
     assert_eq!(d.view(), (vec![true, true, true], vec![true, true, true]));
     // nor while a text field has focus, even with the Timeline the focused panel
-    d.click("trackViews.name");
+    d.ok("ui.focus", json!({"id": "trackViews.name"}));
+    d.frames(2);
     d.harness.state_mut().ui.focused = filmcraft_ui_egui::dock::PanelKind::Timeline;
     press(&mut d, egui::Key::Num2);
     assert_eq!(d.view(), (vec![true, true, true], vec![true, true, true]));

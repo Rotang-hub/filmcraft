@@ -65,6 +65,11 @@ impl Registry {
                 if node.label().is_none_or(|current| current.trim().is_empty()) {
                     node.set_label(label);
                 }
+                // Fork: the fork's panels draw egui widgets and name them here; the id is also the
+                // node's automation key, so `ui.click {id}` (which reads the access tree) finds them.
+                if node.author_id().is_none() {
+                    node.set_author_id(id.to_owned());
+                }
             });
         }
         self.add_in(response.ctx.viewport_id(), id, response.rect, label);
