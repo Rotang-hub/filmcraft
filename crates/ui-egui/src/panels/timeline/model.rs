@@ -277,7 +277,10 @@ impl<'a> SequenceModel<'a> {
 
     /// The whole media under `it`, on the timeline, when it is shown at `start`.
     fn media_span(&self, it: &TrackItem, start: Tick) -> Option<TimeRange> {
-        media_span(it, self.app.session.project.item(it.item)?.duration(), start)
+        // a still or a generator has no media end (the engine trims it without a limit): no span,
+        // so a trim does not stop at the Still Image Default Duration it was placed with
+        let media = filmcraft_engine::media_duration(&self.app.session.project, &self.app.session.media, it.item)?;
+        media_span(it, media, start)
     }
 
     /// `it` as `track` shows it; `copy`: the ghost of the copy a copying drag makes of it, where the copy lands. While

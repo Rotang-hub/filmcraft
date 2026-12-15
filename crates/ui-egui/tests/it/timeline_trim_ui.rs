@@ -673,3 +673,24 @@ fn alt_dragging_an_edge_trims_only_that_side_of_a_link() {
         }
     }
 }
+
+/// A still has no media end: its Out edge drags past the Still Image Default Duration it was
+/// placed with. The Timeline used to stop the trim there, as at the end of a movie's media.
+#[test]
+fn a_still_drags_longer_than_its_default_duration() {
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("card.png");
+    image::RgbaImage::from_pixel(16, 9, image::Rgba([0, 200, 0, 255])).save(&png).unwrap();
+    let mut d = Driver::demo_snap_off();
+    let item = d.exec("file.import", json!({"paths": [png.to_string_lossy()]}))["items"][0].as_u64().expect("the still");
+    // on V3, empty at the start of the demo, in view
+    d.exec("timeline.place", json!({"item": item, "time": 0, "track": "V3"}));
+    d.frames(3);
+    let still = d.app().session.active_sequence().expect("sequence").video_tracks[2].items.first().expect("the still").id.0;
+    let (s0, e0) = d.span(still);
+    let (x0, x1, y) = d.edges(still);
+    d.drag(pos2(x1 - 3.0, y), pos2(x1 - 3.0 + (x1 - x0) * 1.5, y), 40);
+    let (s1, e1) = d.span(still);
+    assert_eq!(s1, s0, "trimmed, not moved");
+    assert!(e1 - s1 > e0 - s0, "the still got longer than it was placed: {} → {}", e0 - s0, e1 - s1);
+}
