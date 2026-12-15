@@ -30,6 +30,7 @@ pub(super) mod model;
 mod preview;
 mod probe;
 mod toolbar;
+mod track_lines;
 mod waveforms;
 
 #[cfg(test)]
@@ -359,7 +360,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         app.ui.status = craft::ui::runtime::env::Env::of(ui).words::<craft::timeline::ui::TimecodeWords>().message(error);
     }
     edits::apply(app, &ctx, output.edits);
-    // fork: Premiere-style fade handles over the clips
+    // fork: hairlines between the tracks, and Premiere-style fade handles over the clips
+    track_lines::paint(app, ui, rect);
     fade_handles::overlay(app, ui, seq, rect);
     menus::show(app, ui, &response);
 }
