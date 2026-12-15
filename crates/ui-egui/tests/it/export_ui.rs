@@ -693,3 +693,20 @@ fn the_export_range_follows_the_sequence_marks() {
     d.frames(2);
     assert_eq!(d.app().ui.export.range, "inOut");
 }
+
+/// A tall frame (a 9:16 Short) is previewed whole: the picture keeps the frame's shape and ends
+/// inside the window, with the transport under it. It used to fill the column's width and run
+/// off the bottom, showing only the top of the frame.
+#[test]
+fn a_vertical_sequence_previews_whole() {
+    let mut d = Driver::new("vertical");
+    d.exec("sequence.settings", json!({"width": 1080, "height": 1920}));
+    d.ok("ui.set", json!({"mode":"export"}));
+    d.frames(4);
+    let [_, y, w, h] = d.element_rect("export.preview").expect("the preview picture");
+    assert!((h / w - 1920.0 / 1080.0).abs() < 0.02, "the picture has the frame's shape: {w} x {h}");
+    let screen = d.harness.ctx.content_rect().height();
+    assert!(y + h < f64::from(screen), "the picture ends inside the window: {} > {screen}", y + h);
+    let [_, ty, _, _] = d.element_rect("export.preview.toggle").expect("the transport");
+    assert!(ty > y + h && ty < f64::from(screen), "the transport is under the picture, in view");
+}

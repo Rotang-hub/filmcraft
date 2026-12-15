@@ -265,7 +265,19 @@ fn preview_details(
     .automation_key("export.preview");
     // An audio-only export names itself in the middle of the black picture.
     let picture = if video { picture } else { picture.placeholder(tl!("Audio only")) };
-    picture.show(ui);
+    // Fork: the picture is as wide as the column only while that keeps it within about two thirds
+    // of the column's height; a tall frame (a 9:16 Short) is narrower and centred, so the whole
+    // frame and the transport under it stay in view instead of the frame running off the bottom.
+    let tallest = ui.clip_rect().height() * 0.66;
+    let fitted = (tallest * f32::from(width) / f32::from(height)).max(120.0);
+    if fitted < ui.available_width() {
+        ui.vertical_centered(|ui| {
+            ui.set_max_width(fitted);
+            picture.show(ui);
+        });
+    } else {
+        picture.show(ui);
+    }
     preview_transport(app, ui);
 
     let ex = &mut app.ui.export;
