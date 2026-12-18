@@ -549,6 +549,35 @@ fn the_clip_menu_label_choices_use_the_user_names() {
     assert_eq!(d.v1(0).label, Label::Iris);
 }
 
+/// A custom colour in the clip menu's Label submenu labels the clip with it, and the timeline
+/// paints the clip in it (it used to be saved but drawn as the clip's preset label).
+#[test]
+fn the_clip_menu_custom_colour_labels_and_paints_the_clip() {
+    let mut d = Driver::demo();
+    d.exec("colors.addCustom", json!({"color": "#555C57"}));
+    let c = d.v1(0);
+    d.exec("timeline.select", json!({"clips": [c.id.0]}));
+    d.ok("ui.click", json!({"id": format!("timeline.clip.{}", c.id.0), "button": "right"}));
+    d.frames(3);
+    d.click("timeline.clipMenu.edit.label");
+    d.click("timeline.clipMenu.label.custom.#555C57");
+    d.frames(3);
+    assert_eq!(d.v1(0).custom_label_color.map(|h| h.hex()), Some("#555C57".into()), "the clip has the colour");
+    let r = d.element_rect(&format!("timeline.clip.{}", c.id.0)).expect("the clip");
+    let shot = d.harness.render().expect("a picture of the window");
+    let ppp = d.harness.ctx.pixels_per_point();
+    // the clip's label fill shows around its thumbnails and name: a good share of its body is the colour
+    let near = |a: u8, b: u8| a.abs_diff(b) <= 12;
+    let (x0, y0) = ((r[0] as f32 * ppp) as u32, (r[1] as f32 * ppp) as u32);
+    let (w, h) = ((r[2] as f32 * ppp) as u32, (r[3] as f32 * ppp) as u32);
+    let filled = (y0..y0 + h).flat_map(|y| (x0..x0 + w).map(move |x| (x, y))).filter(|(x, y)| {
+        let p = shot.get_pixel(*x, *y);
+        near(p[0], 0x55) && near(p[1], 0x5C) && near(p[2], 0x57)
+    });
+    let share = filled.count() as f64 / f64::from(w * h);
+    assert!(share > 0.1, "the clip is painted in the custom colour: {:.0}% of it", share * 100.0);
+}
+
 /// #5569: in a translated interface, a label name the user set is shown as typed even when it is
 /// a word the catalog translates, while a built-in name, or a built-in preset's, is still translated.
 #[test]

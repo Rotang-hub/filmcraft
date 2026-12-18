@@ -20,6 +20,7 @@ use crate::panels::labels;
 use crate::state::Tool;
 
 mod clips;
+mod custom_labels;
 mod drops;
 mod edits;
 mod empty;
@@ -193,10 +194,12 @@ pub(super) fn timeline_tool(tool: Tool) -> TimelineTool {
 fn label_palette(app: &FilmcraftApp) -> LabelPalette {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     let prefs = &app.session.prefs.labels;
-    LabelPalette::new(std::array::from_fn(|i| {
+    let presets = LabelPalette::new(std::array::from_fn(|i| {
         let c = labels::rgba(prefs, Label::ALL[i], None);
         egui::Color32::from_rgb(byte(c.r), byte(c.g), byte(c.b))
-    }))
+    }));
+    // fork: the custom label colours of the sequence's clips, in slots no preset in use has
+    custom_labels::slots(app).palette(presets)
 }
 
 /// The first clip into a sequence that was fitted while empty fits it again, unless the zoom was

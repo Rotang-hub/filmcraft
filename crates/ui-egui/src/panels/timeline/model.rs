@@ -56,6 +56,8 @@ pub(super) struct Storage {
     targeted: Vec<TrackId>,
     video_dest: Option<TrackId>,
     audio_dest: Option<TrackId>,
+    /// Fork: the palette slots of the sequence's custom clip label colours.
+    custom_labels: super::custom_labels::Slots,
 }
 
 struct AudioSlot {
@@ -195,6 +197,7 @@ impl Storage {
             targeted: tg.targeted.clone(),
             video_dest: tg.video_dest,
             audio_dest: tg.audio_dest,
+            custom_labels: super::custom_labels::slots(app),
         }
     }
 }
@@ -296,7 +299,8 @@ impl<'a> SequenceModel<'a> {
             track,
             range,
             name: self.storage.index.names.get(&it.id.0).map_or(shown.name.as_str(), String::as_str),
-            label: Some(marker_color(shown.label)),
+            // fork: a custom label colour is drawn from its own palette slot
+            label: Some(self.storage.custom_labels.label(shown)),
             enabled: shown.enabled,
             source: self.media_span(shown, start),
             copy,
