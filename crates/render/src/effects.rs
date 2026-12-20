@@ -318,7 +318,15 @@ pub fn apply(img: &mut Image, e: &EffectInstance, cx: &FxCtx) {
             let only = b(e, "only");
             let (dx, dy) = (dir.sin() * dist, -dir.cos() * dist);
             let lc = dec([c[0], c[1], c[2]]);
-            let mut sh = img.transformed(img.w, img.h, &Affine::translate(dx, dy));
+            // Fork: only the part of the frame the layer and its shadow cover is worked on (a
+            // title's few hundred pixels, not the whole frame each frame); outside it both stay clear.
+            let (rx, ry) = if soft > 0.3 { gaussian_boxes(img.w, img.h, soft, soft) } else { (Vec::new(), Vec::new()) };
+            let reach = |r: &[u32], d: f64| r.iter().map(|v| *v as usize).sum::<usize>() * 2 + d.abs().ceil() as usize + 2;
+            // a clear frame casts no shadow and stays clear
+            let Some(region) = covered(img, reach(&rx, dx), reach(&ry, dy)) else { return };
+            let whole = region == (0, 0, img.w, img.h);
+            let mut part = if whole { std::mem::replace(img, Image::new(0, 0)) } else { crop_part(img, region) };
+            let mut sh = part.transformed(part.w, part.h, &Affine::translate(dx, dy));
             sh.px.par_chunks_mut(4).for_each(|p| {
                 let a = p[3] * op;
                 p[0] = lc[0] * a;
@@ -327,12 +335,17 @@ pub fn apply(img: &mut Image, e: &EffectInstance, cx: &FxCtx) {
                 p[3] = a;
             });
             if soft > 0.3 {
-                gaussian(&mut sh, soft, soft, false);
+                box_blur(&mut sh, &rx, &ry, false);
             }
             if !only {
-                crate::blend::composite(&mut sh, img, 1.0, crate::blend::Blend::Normal);
+                crate::blend::composite(&mut sh, &part, 1.0, crate::blend::Blend::Normal);
             }
-            *img = sh;
+            part = sh;
+            if whole {
+                *img = part;
+            } else {
+                paste(img, &part, region);
+            }
         }
         "bevel_alpha" => {
             let th = f(e, "thickness", cx) * cx.px_scale;
@@ -835,6 +848,45 @@ fn transpose(img: &Image) -> Image {
     out
 }
 
+/// The pixels of `img` that are not clear, grown by `pad_x` / `pad_y` and kept inside the image, as
+/// `(x, y, w, h)`; `None` when every pixel is clear.
+pub(crate) fn covered(img: &Image, pad_x: usize, pad_y: usize) -> Option<(usize, usize, usize, usize)> {
+    let w = img.w;
+    let rows: Vec<Option<(usize, usize)>> = img
+        .px
+        .par_chunks(w.max(1) * 4)
+        .map(|row| {
+            let first = row.chunks(4).position(|p| p[3] > 0.0)?;
+            let last = row.chunks(4).rposition(|p| p[3] > 0.0)?;
+            Some((first, last))
+        })
+        .collect();
+    let y0 = rows.iter().position(Option::is_some)?;
+    let y1 = rows.iter().rposition(Option::is_some)?;
+    let (x0, x1) = rows.iter().flatten().fold((usize::MAX, 0), |(a, b), (f, l)| (a.min(*f), b.max(*l)));
+    let (x0, y0) = (x0.saturating_sub(pad_x), y0.saturating_sub(pad_y));
+    let (x1, y1) = ((x1 + pad_x + 1).min(w), (y1 + pad_y + 1).min(img.h));
+    Some((x0, y0, x1 - x0, y1 - y0))
+}
+
+/// The `(x, y, w, h)` part of `img`.
+pub(crate) fn crop_part(img: &Image, (x, y, w, h): (usize, usize, usize, usize)) -> Image {
+    let mut out = Image::new(w, h);
+    out.px.par_chunks_mut(w * 4).enumerate().for_each(|(r, row)| {
+        let from = ((y + r) * img.w + x) * 4;
+        row.copy_from_slice(&img.px[from..from + w * 4]);
+    });
+    out
+}
+
+/// Write `part` back over the `(x, y, w, h)` part of `img` it was cropped from.
+pub(crate) fn paste(img: &mut Image, part: &Image, (x, y, w, h): (usize, usize, usize, usize)) {
+    let iw = img.w;
+    img.px[y * iw * 4..(y + h) * iw * 4].par_chunks_mut(iw * 4).enumerate().for_each(|(r, row)| {
+        row[x * 4..(x + w) * 4].copy_from_slice(&part.px[r * w * 4..(r + 1) * w * 4]);
+    });
+}
+
 /// Gaussian blur via 3 box passes per axis (O(1) per pixel for any radius).
 pub fn gaussian(img: &mut Image, sigma_x: f32, sigma_y: f32, repeat_edge: bool) {
     let (rx, ry) = gaussian_boxes(img.w, img.h, sigma_x, sigma_y);
@@ -997,6 +1049,53 @@ mod tests {
             }
             apply(&mut img, &e, &cx());
             assert!(img.px.iter().all(|v| v.is_finite()), "{}", def.id);
+        }
+    }
+
+    /// Drop Shadow works only around what the layer covers (a caption's few hundred pixels, not
+    /// the whole frame each frame); what it draws is the same as over the whole frame.
+    #[test]
+    fn drop_shadow_around_a_caption_matches_the_whole_frame() {
+        for (dist, dir, only, soft) in [(0.0, 0.0, false, 10.0), (12.0, 135.0, false, 6.0), (8.0, 300.0, true, 0.0)] {
+            let mut img = Image::new(270, 480);
+            // a caption near the bottom, and one touching the frame's right edge
+            for (x0, y0, x1, y1) in [(60, 400, 200, 430), (250, 100, 270, 120)] {
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        img.px[(y * 270 + x) * 4..(y * 270 + x) * 4 + 4].copy_from_slice(&[0.9, 0.9, 0.9, 1.0]);
+                    }
+                }
+            }
+            let mut e = find_effect("drop_shadow").expect("Drop Shadow").instance();
+            e.param_mut("distance").expect("distance").value = ParamValue::Float(dist);
+            e.param_mut("direction").expect("direction").value = ParamValue::Float(dir);
+            e.param_mut("softness").expect("softness").value = ParamValue::Float(soft);
+            e.param_mut("only").expect("only").value = ParamValue::Bool(only);
+            e.param_mut("opacity").expect("opacity").value = ParamValue::Float(100.0);
+            // the whole frame, as the effect ran before
+            let whole = img.translated_shadow_reference(dist, dir, soft, only);
+            let mut part = img.clone();
+            apply(&mut part, &e, &cx());
+            let worst = part.px.iter().zip(&whole.px).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            assert!(worst < 1e-4, "distance {dist}, direction {dir}, only {only}: differs by {worst}");
+        }
+    }
+
+    impl Image {
+        /// Drop Shadow over the whole frame (black, full opacity), as before it worked on a part.
+        fn translated_shadow_reference(&self, dist: f64, dir: f64, soft: f64, only: bool) -> Image {
+            let soft = soft as f32;
+            let rad = dir.to_radians();
+            let (dx, dy) = (rad.sin() * dist, -rad.cos() * dist);
+            let mut sh = self.transformed(self.w, self.h, &Affine::translate(dx, dy));
+            sh.px.chunks_mut(4).for_each(|p| p[..3].fill(0.0));
+            if soft * 0.5 > 0.3 {
+                gaussian(&mut sh, soft * 0.5, soft * 0.5, false);
+            }
+            if !only {
+                crate::blend::composite(&mut sh, self, 1.0, crate::blend::Blend::Normal);
+            }
+            sh
         }
     }
 
