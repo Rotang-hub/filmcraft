@@ -324,28 +324,37 @@ pub fn apply(img: &mut Image, e: &EffectInstance, cx: &FxCtx) {
             let reach = |r: &[u32], d: f64| r.iter().map(|v| *v as usize).sum::<usize>() * 2 + d.abs().ceil() as usize + 2;
             // a clear frame casts no shadow and stays clear
             let Some(region) = covered(img, reach(&rx, dx), reach(&ry, dy)) else { return };
-            let whole = region == (0, 0, img.w, img.h);
-            let mut part = if whole { std::mem::replace(img, Image::new(0, 0)) } else { crop_part(img, region) };
-            let mut sh = part.transformed(part.w, part.h, &Affine::translate(dx, dy));
-            sh.px.par_chunks_mut(4).for_each(|p| {
-                let a = p[3] * op;
-                p[0] = lc[0] * a;
-                p[1] = lc[1] * a;
-                p[2] = lc[2] * a;
-                p[3] = a;
-            });
-            if soft > 0.3 {
-                box_blur(&mut sh, &rx, &ry, false);
-            }
-            if !only {
-                crate::blend::composite(&mut sh, &part, 1.0, crate::blend::Blend::Normal);
-            }
-            part = sh;
-            if whole {
-                *img = part;
+            let (x0, y0, rw, rh) = region;
+            let iw = img.w;
+            // The shadow is the colour times the (moved, blurred) alpha, so only the alpha plane of
+            // the covered part is moved and blurred: a quarter of the work of blurring every channel.
+            let mut alpha = vec![0f32; rw * rh];
+            if dist == 0.0 {
+                alpha.par_chunks_mut(rw).enumerate().for_each(|(r, out)| {
+                    let line = &img.px[((y0 + r) * iw + x0) * 4..((y0 + r) * iw + x0 + rw) * 4];
+                    out.iter_mut().zip(line.chunks(4)).for_each(|(o, p)| *o = p[3] * op);
+                });
             } else {
-                paste(img, &part, region);
+                let moved = crop_part(img, region).transformed(rw, rh, &Affine::translate(dx, dy));
+                alpha.par_iter_mut().zip(moved.px.par_chunks(4)).for_each(|(o, p)| *o = p[3] * op);
             }
+            if soft > 0.3 {
+                box_blur_plane(&mut alpha, rw, rh, &rx, &ry);
+            }
+            // the layer over its shadow (Normal blend, as `blend::composite` mixes it), in place
+            img.px[y0 * iw * 4..(y0 + rh) * iw * 4].par_chunks_mut(iw * 4).zip(alpha.par_chunks(rw)).for_each(|(line, al)| {
+                for (p, a) in line[x0 * 4..(x0 + rw) * 4].chunks_mut(4).zip(al) {
+                    let sh = [lc[0] * a, lc[1] * a, lc[2] * a, *a];
+                    if only || p[3] <= 0.0 {
+                        p.copy_from_slice(&sh);
+                    } else {
+                        let k = 1.0 - p[3];
+                        for c in 0..4 {
+                            p[c] += sh[c] * k;
+                        }
+                    }
+                }
+            });
         }
         "bevel_alpha" => {
             let th = f(e, "thickness", cx) * cx.px_scale;
@@ -829,6 +838,8 @@ fn box_rows(px: &mut [f32], w: usize, r: usize, repeat: bool) {
     );
 }
 
+/// `img` turned on its side (the column passes ran on this before [`box_cols`]).
+#[cfg(test)]
 fn transpose(img: &Image) -> Image {
     let (w, h) = (img.w, img.h);
     let mut out = Image::new(h, w);
@@ -879,12 +890,75 @@ pub(crate) fn crop_part(img: &Image, (x, y, w, h): (usize, usize, usize, usize))
     out
 }
 
-/// Write `part` back over the `(x, y, w, h)` part of `img` it was cropped from.
-pub(crate) fn paste(img: &mut Image, part: &Image, (x, y, w, h): (usize, usize, usize, usize)) {
-    let iw = img.w;
-    img.px[y * iw * 4..(y + h) * iw * 4].par_chunks_mut(iw * 4).enumerate().for_each(|(r, row)| {
-        row[x * 4..(x + w) * 4].copy_from_slice(&part.px[r * w * 4..(r + 1) * w * 4]);
+/// [`box_blur`] (clear past the edges) on one `w`×`h` plane of values.
+fn box_blur_plane(px: &mut [f32], w: usize, h: usize, rx: &[u32], ry: &[u32]) {
+    for r in rx {
+        box_rows_plane(px, w, *r as usize);
+    }
+    for r in ry {
+        box_cols_plane(px, w, h, *r as usize);
+    }
+}
+
+/// [`box_rows_plane`] down each column of a `w`×`h` plane, in bands of columns.
+fn box_cols_plane(px: &mut [f32], w: usize, h: usize, r: usize) {
+    if r == 0 || w == 0 || h == 0 {
+        return;
+    }
+    const BAND: usize = 128;
+    let bands: Vec<(usize, Vec<f32>)> = (0..w.div_ceil(BAND))
+        .into_par_iter()
+        .map(|b| {
+            let (x0, bw) = (b * BAND, BAND.min(w - b * BAND));
+            let row = |y: usize| &px[y * w + x0..y * w + x0 + bw];
+            let inv = 1.0 / (2 * r + 1) as f32;
+            let mut acc = vec![0f32; bw];
+            for y in 0..=r.min(h - 1) {
+                acc.iter_mut().zip(row(y)).for_each(|(a, v)| *a += v);
+            }
+            let mut out = vec![0f32; bw * h];
+            for (y, o) in out.chunks_mut(bw).enumerate() {
+                o.iter_mut().zip(&acc).for_each(|(o, a)| *o = a * inv);
+                if let Some(j) = y.checked_sub(r) {
+                    acc.iter_mut().zip(row(j)).for_each(|(a, v)| *a -= v);
+                }
+                if y + r + 1 < h {
+                    acc.iter_mut().zip(row(y + r + 1)).for_each(|(a, v)| *a += v);
+                }
+            }
+            (x0, out)
+        })
+        .collect();
+    px.par_chunks_mut(w).enumerate().for_each(|(y, line)| {
+        for (x0, out) in &bands {
+            let bw = out.len() / h;
+            line[*x0..x0 + bw].copy_from_slice(&out[y * bw..(y + 1) * bw]);
+        }
     });
+}
+
+/// A box of radius `r` along each row of a one-value-per-pixel plane `w` wide, clear past the ends.
+fn box_rows_plane(px: &mut [f32], w: usize, r: usize) {
+    if r == 0 || w == 0 {
+        return;
+    }
+    px.par_chunks_mut(w).for_each_init(
+        || vec![0f32; w],
+        |tmp, row| {
+            tmp.copy_from_slice(row);
+            let inv = 1.0 / (2 * r + 1) as f32;
+            let mut acc = tmp[..(r + 1).min(w)].iter().sum::<f32>();
+            for x in 0..w {
+                row[x] = acc * inv;
+                if let Some(out) = x.checked_sub(r) {
+                    acc -= tmp[out];
+                }
+                if let Some(v) = tmp.get(x + r + 1) {
+                    acc += v;
+                }
+            }
+        },
+    );
 }
 
 /// Gaussian blur via 3 box passes per axis (O(1) per pixel for any radius).
@@ -907,13 +981,53 @@ pub(crate) fn box_blur(img: &mut Image, rx: &[u32], ry: &[u32], repeat_edge: boo
     for r in rx {
         box_rows(&mut img.px, img.w, *r as usize, repeat_edge);
     }
-    if !ry.is_empty() {
-        let mut t = transpose(img);
-        for r in ry {
-            box_rows(&mut t.px, t.w, *r as usize, repeat_edge);
-        }
-        *img = transpose(&t);
+    // Fork: the column passes run down bands of columns in place of transposing the image twice
+    // (the same sums in the same order, so the same result, with two fewer whole-image copies)
+    for r in ry {
+        box_cols(&mut img.px, img.w, img.h, *r as usize, repeat_edge);
     }
+}
+
+/// [`box_rows`] down each column: a box of radius `r` along the columns of a `w`×`h` image.
+fn box_cols(px: &mut [f32], w: usize, h: usize, r: usize, repeat: bool) {
+    if r == 0 || w == 0 || h == 0 {
+        return;
+    }
+    const BAND: usize = 32;
+    let bands: Vec<(usize, Vec<f32>)> = (0..w.div_ceil(BAND))
+        .into_par_iter()
+        .map(|b| {
+            let (x0, bw) = (b * BAND, BAND.min(w - b * BAND));
+            let row = |y: usize| &px[(y * w + x0) * 4..(y * w + x0 + bw) * 4];
+            let fetch = |i: isize| -> Option<usize> {
+                if repeat { Some(i.clamp(0, h as isize - 1) as usize) } else { (i >= 0 && (i as usize) < h).then_some(i as usize) }
+            };
+            let inv = 1.0 / (2 * r + 1) as f32;
+            let mut acc = vec![0f32; bw * 4];
+            for i in -(r as isize)..=(r as isize) {
+                if let Some(j) = fetch(i) {
+                    acc.iter_mut().zip(row(j)).for_each(|(a, v)| *a += v);
+                }
+            }
+            let mut out = vec![0f32; bw * 4 * h];
+            for (y, o) in out.chunks_mut(bw * 4).enumerate() {
+                o.iter_mut().zip(&acc).for_each(|(o, a)| *o = a * inv);
+                if let Some(j) = fetch(y as isize - r as isize) {
+                    acc.iter_mut().zip(row(j)).for_each(|(a, v)| *a -= v);
+                }
+                if let Some(j) = fetch(y as isize + r as isize + 1) {
+                    acc.iter_mut().zip(row(j)).for_each(|(a, v)| *a += v);
+                }
+            }
+            (x0, out)
+        })
+        .collect();
+    px.par_chunks_mut(w * 4).enumerate().for_each(|(y, line)| {
+        for (x0, out) in &bands {
+            let bw = (out.len() / 4) / h;
+            line[x0 * 4..(x0 + bw) * 4].copy_from_slice(&out[y * bw * 4..(y + 1) * bw * 4]);
+        }
+    });
 }
 
 pub(crate) fn unsharp(img: &mut Image, radius: f32, amount: f32, threshold: f32) {
@@ -1096,6 +1210,24 @@ mod tests {
                 crate::blend::composite(&mut sh, self, 1.0, crate::blend::Blend::Normal);
             }
             sh
+        }
+    }
+
+    /// The column passes down bands of columns give exactly what they gave on the image turned
+    /// on its side, in both edge modes and for bands cut short at the image's edge.
+    #[test]
+    fn column_passes_match_the_transposed_rows() {
+        for repeat in [false, true] {
+            let mut img = Image::new(37, 53);
+            img.px.iter_mut().enumerate().for_each(|(i, v)| *v = ((i * 7919) % 101) as f32 / 101.0);
+            let mut want = img.clone();
+            let mut t = transpose(&want);
+            for r in [3, 4, 5] {
+                box_rows(&mut t.px, t.w, r, repeat);
+            }
+            want = transpose(&t);
+            box_blur(&mut img, &[], &[3, 4, 5], repeat);
+            assert_eq!(img.px, want.px, "repeat edge {repeat}");
         }
     }
 
