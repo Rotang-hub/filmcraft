@@ -58,19 +58,19 @@ struct PreparedPicture {
     reference: Option<egui::TextureId>,
 }
 
-/// Fork: how long after the last keystroke on-monitor typing counts as going on.
+/// Fork: how long after the last change a live edit counts as going on.
 const TYPING_DRAFT: std::time::Duration = std::time::Duration::from_millis(400);
 
-/// Fork: while text is being typed on the Program monitor, its frames render at half the
-/// resolution (each keystroke is a new revision to render, and a full-resolution render of a busy
-/// sequence can trail the typing); once the typing rests for [`TYPING_DRAFT`] the full-resolution
-/// frame follows.
+/// Fork: while a live edit goes on (typing on the Program monitor, dragging a position, a scale or
+/// any value), its frames render at half the resolution (each change is a new revision to render,
+/// and a full-resolution render of a busy sequence can trail the hand); once the edit rests for
+/// [`TYPING_DRAFT`] the full-resolution frame follows.
 fn typing_scale(app: &FilmcraftApp, which: Which, scale: f32, ctx: &egui::Context) -> f32 {
-    let typing = which == Which::Program && app.ui.gfx_edit.is_some() && app.ui.text_typed_at.is_some_and(|t| t.elapsed() < TYPING_DRAFT);
+    let typing = which == Which::Program && app.ui.live_edit_at.is_some_and(|t| t.elapsed() < TYPING_DRAFT);
     if !typing {
         return scale;
     }
-    let left = app.ui.text_typed_at.map_or(TYPING_DRAFT, |t| TYPING_DRAFT.saturating_sub(t.elapsed()));
+    let left = app.ui.live_edit_at.map_or(TYPING_DRAFT, |t| TYPING_DRAFT.saturating_sub(t.elapsed()));
     ctx.request_repaint_after(left + std::time::Duration::from_millis(16));
     quantize_scale((scale * 0.5).max(1.0 / 8.0).min(scale))
 }

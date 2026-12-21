@@ -29,6 +29,9 @@ pub(crate) fn run<V>(app: &mut FilmcraftApp, event: &EditEvent<V>, command: &str
     if merge {
         params.insert("merge".into(), Value::from(merge_key));
         params.insert("begin".into(), Value::from(begin));
+        // fork: a live change (a drag, typing) renders the Program monitor smaller while it goes
+        // on (monitor::typing_scale)
+        app.ui.live_edit_at = Some(std::time::Instant::now());
     }
     // fork: a change of a graphic's property goes to the same property of every selected graphic
     crate::panels::multi_edit::execute(&mut app.session, command, Value::Object(params)).map_err(|e| e.to_string())

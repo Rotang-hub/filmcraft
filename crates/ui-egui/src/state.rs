@@ -719,10 +719,11 @@ pub struct UiState {
     /// On-monitor text editing (Type tool / double-click on a text layer).
     #[serde(default)]
     pub gfx_edit: Option<GfxEdit>,
-    /// Fork: when the on-monitor text editor last changed its text: the Program monitor renders at
-    /// half resolution while typing goes on, so each keystroke shows at once.
+    /// Fork: when a live edit last changed the picture (typing on the monitor, a drag of a value
+    /// or of a handle): the Program monitor renders at half resolution while it goes on, so each
+    /// change shows at once.
     #[serde(skip)]
-    pub text_typed_at: Option<std::time::Instant>,
+    pub live_edit_at: Option<std::time::Instant>,
     /// Multi-Camera Record On/Off (key 0): playing in the Multi-Camera view records cuts.
     #[serde(default = "yes")]
     pub multicam_record: bool,
@@ -883,7 +884,7 @@ impl Default for UiState {
             caption_export_format: None,
             transcript_export: TranscriptExportChoice::default(),
             gfx_edit: None,
-            text_typed_at: None,
+            live_edit_at: None,
             multicam_record: true,
             monitors: Default::default(),
             guide_dialog: None,

@@ -410,7 +410,7 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
             continue;
         }
         // fork: the Program monitor renders smaller while typing goes on (monitor::typing_scale)
-        app.ui.text_typed_at = Some(std::time::Instant::now());
+        app.ui.live_edit_at = Some(std::time::Instant::now());
         if let Err(error) = crate::value_edit::run(
             app,
             &event,
