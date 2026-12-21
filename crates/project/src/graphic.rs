@@ -23,7 +23,7 @@ pub const SHAPE_LAYER: &str = "graphic_shape";
 pub const ALIGN_OPTS: &[&str] = &["Left", "Center", "Right", "Justify"];
 pub const CAPS_OPTS: &[&str] = &["Normal", "All Caps", "Small Caps"];
 pub const STROKE_OPTS: &[&str] = &["Outer", "Center", "Inner"];
-pub const SHAPE_OPTS: &[&str] = &["Rectangle", "Ellipse", "Polygon", "Path"];
+pub const SHAPE_OPTS: &[&str] = &["Rectangle", "Ellipse", "Polygon", "Path", "Image"];
 pub const FILL_KIND_OPTS: &[&str] = &["Solid", "Linear Gradient"];
 
 /// Whether an effect instance is a graphic layer.
@@ -187,6 +187,11 @@ pub(crate) fn layer_defs() -> Vec<EffectDef> {
                 fl("sides", "Polygon Sides", 6.0, (3.0, 64.0), (3.0, 16.0), "", S),
                 fl("corner_radius", "Corner Radius", 0.0, (0.0, 10_000.0), (0.0, 200.0), "", S),
                 p("points", "Path Points", ParamKind::Curve { hue: false }, ParamValue::Curve(vec![]), false, S),
+                // Fork: the picture of an Image shape (4), drawn over the shape's box: base64 PNGs
+                // of linear premultiplied 16-bit RGBA, one at ten texels per box pixel and one at
+                // one texel per pixel, for a box on whole pixels at 100 %
+                tx("image", "Image Data", "", false, ""),
+                tx("image_1x", "Image Data at 100 %", "", false, ""),
             ],
         ),
     ]
@@ -309,6 +314,10 @@ pub struct ShapeProps {
     pub corner_radius: f32,
     /// Path vertices in layer pixels (shape 3), closed.
     pub points: Vec<[f32; 2]>,
+    /// Fork: the picture an Image shape (4) shows over its box, as `image` holds it (empty for
+    /// other shapes), and the one for 100 % on whole pixels (`image_1x`).
+    pub image: String,
+    pub image_1x: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -402,6 +411,8 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
                 sides: ff(e, "sides", t).round().clamp(3.0, 64.0) as u32,
                 corner_radius: ff(e, "corner_radius", t).max(0.0),
                 points: val(e, "points", t).as_curve().map(<[_]>::to_vec).unwrap_or_default(),
+                image: if ch(e, "shape", t) == 4 { ss(e, "image", t) } else { String::new() },
+                image_1x: if ch(e, "shape", t) == 4 { ss(e, "image_1x", t) } else { String::new() },
             })
         }
         _ => return None,

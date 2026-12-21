@@ -206,6 +206,161 @@ fn invert_xform(m: &Xform) -> Option<Xform> {
     Some([a, b, c, d, -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])])
 }
 
+/// Fork: the picture of an Image shape (4), decoded to linear premultiplied RGBA.
+pub struct Picture {
+    pub w: usize,
+    pub h: usize,
+    pub px: Vec<[f32; 4]>,
+}
+
+/// Decode a picture as an Image shape holds it: a base64 PNG of linear premultiplied 16-bit RGBA
+/// (decoded once per picture).
+pub fn decode_picture(data: &str) -> Option<Arc<Picture>> {
+    if data.is_empty() {
+        return None;
+    }
+    type Pictures = Mutex<HashMap<u64, Option<Arc<Picture>>>>;
+    static PICTURES: OnceLock<Pictures> = OnceLock::new();
+    let mut hs = std::collections::hash_map::DefaultHasher::new();
+    data.hash(&mut hs);
+    let key = hs.finish();
+    let pictures = PICTURES.get_or_init(Default::default);
+    if let Some(p) = pictures.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return p.clone();
+    }
+    let decoded = filmcraft_project::gtemplate::base64_decode(data)
+        .and_then(|bytes| ::image::load_from_memory_with_format(&bytes, ::image::ImageFormat::Png).ok())
+        .map(|img| {
+            let img = img.to_rgba16();
+            let px = img.pixels().map(|p| p.0.map(|v| f32::from(v) / 65535.0)).collect();
+            Arc::new(Picture { w: img.width() as usize, h: img.height() as usize, px })
+        });
+    let mut c = pictures.lock().unwrap_or_else(|e| e.into_inner());
+    if c.len() >= 64 {
+        c.clear();
+    }
+    c.insert(key, decoded.clone());
+    decoded
+}
+
+/// Encode linear premultiplied RGBA as an Image shape holds it ([`decode_picture`]).
+pub fn encode_picture(w: usize, h: usize, px: &[f32]) -> Option<String> {
+    let raw: Vec<u16> = px.iter().map(|v| (v.clamp(0.0, 1.0) * 65535.0).round() as u16).collect();
+    let img = ::image::ImageBuffer::<::image::Rgba<u16>, Vec<u16>>::from_raw(w as u32, h as u32, raw)?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut png, ::image::ImageFormat::Png).ok()?;
+    Some(filmcraft_project::gtemplate::base64_encode(&png.into_inner()))
+}
+
+/// Copy `pic` into `px` when `m` draws the `size` box at 100 % on whole device pixels (the
+/// picture is then that box's pixels as the layers it was made from drew them). Returns whether
+/// it did.
+fn copy_picture(px: &mut [f32], w: usize, pic: &Picture, size: (f32, f32), m: &Xform, origin: (i32, i32)) -> bool {
+    let unit = (m[0] - 1.0).abs() < 1e-6 && m[1].abs() < 1e-6 && m[2].abs() < 1e-6 && (m[3] - 1.0).abs() < 1e-6;
+    let (tx, ty) = (m[4] - size.0 * 0.5, m[5] - size.1 * 0.5);
+    let whole = |v: f32| (v - v.round()).abs() < 1e-3;
+    if !unit || !whole(tx) || !whole(ty) || pic.w != size.0.round() as usize || pic.h != size.1.round() as usize {
+        return false;
+    }
+    let (ox, oy) = (tx.round() as i32 - origin.0, ty.round() as i32 - origin.1);
+    let h = px.len() / 4 / w.max(1);
+    for (r, line) in pic.px.chunks(pic.w).enumerate() {
+        let y = oy + r as i32;
+        if y < 0 || y as usize >= h {
+            continue;
+        }
+        for (c, t) in line.iter().enumerate() {
+            let x = ox + c as i32;
+            if x < 0 || x as usize >= w {
+                continue;
+            }
+            let p = &mut px[(y as usize * w + x as usize) * 4..][..4];
+            let k = 1.0 - t[3];
+            for i in 0..4 {
+                p[i] = t[i] + p[i] * k;
+            }
+        }
+    }
+    true
+}
+
+/// Paint `pic`, stretched over the `size` box centred on the layer origin, where `cover` (the box)
+/// reaches, sampled as shapes are filled: on the fill's sample rows down each device pixel, and
+/// across it the texels' exact shares (upright) or as many samples as texels it spans (turned).
+/// `inv` is device → layer.
+fn over_picture(px: &mut [f32], cover: &Mask, pic: &Picture, size: (f32, f32), inv: &Xform, origin: (i32, i32), scale: f32) {
+    if cover.w == 0 || pic.w == 0 || pic.h == 0 || size.0 <= 0.0 || size.1 <= 0.0 {
+        return;
+    }
+    let (kx, ky) = (pic.w as f32 / size.0, pic.h as f32 / size.1);
+    // across, as many samples as texels a device pixel spans; down, the rows shapes are filled
+    // on ([`filmcraft_text::raster::SUB`]), so edges land where the shapes' own edges did
+    let n = ((kx.max(ky) / scale.max(1e-6)).ceil() as usize).clamp(1, 24);
+    let rows = filmcraft_text::raster::SUB;
+    let upright = inv[1].abs() < 1e-6 && inv[2].abs() < 1e-6;
+    let w = cover.w;
+    px.par_chunks_mut(4 * w).enumerate().for_each(|(row, dest)| {
+        let mrow = &cover.a[row * w..(row + 1) * w];
+        for (col, (p, &cov)) in dest.as_chunks_mut::<4>().0.iter_mut().zip(mrow).enumerate() {
+            if cov <= 0.0 {
+                continue;
+            }
+            let mut acc = [0f32; 4];
+            if upright {
+                // across a pixel's span exactly, as shapes' fills are
+                for sy in 0..rows {
+                    let dx = origin.0 as f32 + col as f32;
+                    let dy = origin.1 as f32 + row as f32 + (sy as f32 + 0.5) / rows as f32;
+                    let (l0, ly) = apply(inv, dx, dy);
+                    let (l1, _) = apply(inv, dx + 1.0, dy);
+                    let v = (ly + size.1 * 0.5) * ky;
+                    if v < 0.0 || v >= pic.h as f32 {
+                        continue;
+                    }
+                    let (mut u0, mut u1) = ((l0 + size.0 * 0.5) * kx, (l1 + size.0 * 0.5) * kx);
+                    if u1 < u0 {
+                        std::mem::swap(&mut u0, &mut u1);
+                    }
+                    let span = (u1 - u0).max(1e-9);
+                    let line = &pic.px[v as usize * pic.w..][..pic.w];
+                    let (a, b) = (u0.max(0.0), u1.min(pic.w as f32));
+                    let mut x = a;
+                    while x < b {
+                        let next = (x.floor() + 1.0).min(b);
+                        let t = line[(x as usize).min(pic.w - 1)];
+                        let wgt = (next - x) / span * n as f32;
+                        for i in 0..4 {
+                            acc[i] += t[i] * wgt;
+                        }
+                        x = next;
+                    }
+                }
+            } else {
+                for sy in 0..rows {
+                    for sx in 0..n {
+                        let dx = origin.0 as f32 + col as f32 + (sx as f32 + 0.5) / n as f32;
+                        let dy = origin.1 as f32 + row as f32 + (sy as f32 + 0.5) / rows as f32;
+                        let (lx, ly) = apply(inv, dx, dy);
+                        let (u, v) = ((lx + size.0 * 0.5) * kx, (ly + size.1 * 0.5) * ky);
+                        if u < 0.0 || v < 0.0 || u >= pic.w as f32 || v >= pic.h as f32 {
+                            continue;
+                        }
+                        let t = pic.px[v as usize * pic.w + u as usize];
+                        for i in 0..4 {
+                            acc[i] += t[i];
+                        }
+                    }
+                }
+            }
+            let inv_n = 1.0 / (n * rows) as f32;
+            let k = 1.0 - acc[3] * inv_n;
+            for i in 0..4 {
+                p[i] = acc[i] * inv_n + p[i] * k;
+            }
+        }
+    });
+}
+
 /// Paint `grad` through `msk`. 0° runs left to right across `lb` in layer space; the angle is
 /// clockwise on screen and turns with `inv` (the device→layer transform).
 fn over_linear_gradient(px: &mut [f32], msk: &Mask, grad: &LinearGradient, lb: [f32; 4], inv: &Xform, origin: (i32, i32)) {
@@ -538,6 +693,16 @@ pub fn raster_layer(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) -> Option
             });
         } else {
             over_linear_gradient(&mut px, &cover, grad, lb, &inv, (x0, y0));
+        }
+    } else if let LayerContent::Shape(sh) = &spec.content
+        && sh.shape == 4
+        && let Some(picture) = decode_picture(&sh.image).or_else(|| decode_picture(&sh.image_1x))
+    {
+        // fork: an Image shape shows its picture over its box, in place of the fill: at 100 % on
+        // whole pixels its own pixels, otherwise the fine picture through the box's transform
+        let exact = decode_picture(&sh.image_1x).is_some_and(|p| copy_picture(&mut px, w, &p, sh.size, m, (x0, y0)));
+        if !exact && let Some(inv) = invert_xform(m) {
+            over_picture(&mut px, &cover, &picture, sh.size, &inv, (x0, y0), s);
         }
     } else if let Some(c) = ap.fill {
         paint_solid(&mut px, &cover, c, text.as_deref(), m, &run_fills, (x0, y0));

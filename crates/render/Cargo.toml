@@ -23,9 +23,10 @@ rayon = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
+# Fork: the PNG picture of an Image shape in a graphic
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [dev-dependencies]
-image = { version = "0.25", default-features = false, features = ["png"] }
 
 # Thread CPU clock for load-robust performance tests.
 [target.'cfg(unix)'.dev-dependencies]
