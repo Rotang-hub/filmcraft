@@ -381,6 +381,9 @@ impl ItemSource<usize> for LayerRows {
     }
 }
 
+/// Fork: the most layer rows the Layers list shows before it scrolls.
+const LAYER_ROWS: u16 = 12;
+
 fn layers_section(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, it: &TrackItem, sel: Option<usize>) {
     let indices = layer_indices(&it.effects);
     let rows = LayerRows {
@@ -442,9 +445,14 @@ fn layers_section(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, it: &
                 ColumnSpec::new(LAYER_NAME, "", ColumnWidth::fill(1.0)),
                 ColumnSpec::toggle(LAYER_VISIBLE, "", ToggleColumn::default().automation_part("visible")).icon(IconId::new("eye")),
             ];
+            // Fork: a graphic of many layers (a designed title can be dozens of shapes) lists at most
+            // [`LAYER_ROWS`] at a time and scrolls the rest: a list at its full height builds
+            // every row each frame, and a selected title of that kind slowed the whole window down.
+            let short = rows.order.len() <= usize::from(LAYER_ROWS);
             let out = List::new(tl!("Layers"))
                 .header(false)
-                .natural_height(true)
+                .natural_height(short)
+                .max_rows(LAYER_ROWS)
                 .select(SelectMode::Single)
                 .columns(columns)
                 .selection(Bind::bound(&mut selection))

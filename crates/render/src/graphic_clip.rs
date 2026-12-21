@@ -552,7 +552,22 @@ pub fn raster_layer(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) -> Option
     Some(LayerRaster { x: x0, y: y0, img: Image { w, h, px } })
 }
 
-type Cache = Mutex<HashMap<u64, (u64, Option<Arc<LayerRaster>>)>>;
+/// The layer rasters kept, by key: when each was last used, the raster, and its size in bytes.
+#[derive(Default)]
+struct RasterCache {
+    entries: HashMap<u64, (u64, Option<Arc<LayerRaster>>, usize)>,
+    bytes: usize,
+}
+
+/// Fork: the cache keeps rasters up to a size in bytes, not 96 layers. A designed title can be
+/// dozens of shape layers, so two of them on screen (a copy pasted over the original) were more
+/// layers than the cache held: least-recently-used eviction then dropped every layer before the
+/// next frame used it, and each frame rasterised every layer again.
+const RASTER_CACHE_BYTES: usize = 384 << 20;
+/// The most rasters kept, however small (each eviction looks through all of them).
+const RASTER_CACHE_ENTRIES: usize = 4096;
+
+type Cache = Mutex<RasterCache>;
 
 fn raster_cache() -> &'static Cache {
     static C: OnceLock<Cache> = OnceLock::new();
@@ -568,18 +583,23 @@ pub fn raster_layer_cached(spec: &LayerSpec, m: &Xform, cw: usize, ch: usize) ->
     let key = hs.finish();
     static CLOCK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let now = CLOCK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    if let Some(e) = raster_cache().lock().unwrap_or_else(|e| e.into_inner()).get_mut(&key) {
+    if let Some(e) = raster_cache().lock().unwrap_or_else(|e| e.into_inner()).entries.get_mut(&key) {
         e.0 = now;
         return e.1.clone();
     }
     let r = raster_layer(spec, m, cw, ch).map(Arc::new);
+    let size = r.as_ref().map_or(0, |r| r.img.px.len() * std::mem::size_of::<f32>()) + 64;
     let mut c = raster_cache().lock().unwrap_or_else(|e| e.into_inner());
-    if c.len() >= 96
-        && let Some(k) = c.iter().min_by_key(|(_, v)| v.0).map(|(k, _)| *k)
-    {
-        c.remove(&k);
+    while !c.entries.is_empty() && (c.bytes + size > RASTER_CACHE_BYTES || c.entries.len() >= RASTER_CACHE_ENTRIES) {
+        let Some(k) = c.entries.iter().min_by_key(|(_, v)| v.0).map(|(k, _)| *k) else { break };
+        if let Some((_, _, b)) = c.entries.remove(&k) {
+            c.bytes -= b;
+        }
     }
-    c.insert(key, (now, r.clone()));
+    if let Some((_, _, b)) = c.entries.insert(key, (now, r.clone(), size)) {
+        c.bytes -= b;
+    }
+    c.bytes += size;
     r
 }
 
