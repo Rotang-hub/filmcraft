@@ -191,10 +191,20 @@ fn job_audio(job: &AudioJob) -> Option<Vec<f32>> {
 /// Transcribe one job and group its words into phrases of at most `max_chars` characters.
 /// Runs without the session (a host may call it on a worker thread).
 pub fn transcribe_job(t: &dyn Transcriber, job: &AudioJob, opts: &Options, max_chars: usize, progress: &mut dyn FnMut(f32) -> bool) -> Result<Vec<Phrase>> {
+    let words = job_words(t, job, opts, progress)?;
+    Ok(group(&words, max_chars)
+        .into_iter()
+        .map(|(start, end, text)| Phrase { speaker: job.speaker.clone(), template: job.template.clone(), start, end, text })
+        .collect())
+}
+
+/// The words heard in one job: (timeline start, end, text), in time order. Runs without the
+/// session.
+pub fn job_words(t: &dyn Transcriber, job: &AudioJob, opts: &Options, progress: &mut dyn FnMut(f32) -> bool) -> Result<Vec<(Tick, Tick, String)>> {
     let Some(audio) = job_audio(job) else { return Ok(Vec::new()) };
     let mut tr = t.transcribe(&audio, opts, &mut |f, _| progress(f)).map_err(crate::transcript::speech_err)?;
     tr.normalize();
-    let words: Vec<(Tick, Tick, String)> = tr
+    Ok(tr
         .words
         .iter()
         .map(|w| {
@@ -205,10 +215,6 @@ pub fn transcribe_job(t: &dyn Transcriber, job: &AudioJob, opts: &Options, max_c
             )
         })
         .filter(|(_, _, t)| !t.is_empty())
-        .collect();
-    Ok(group(&words, max_chars)
-        .into_iter()
-        .map(|(start, end, text)| Phrase { speaker: job.speaker.clone(), template: job.template.clone(), start, end, text })
         .collect())
 }
 

@@ -4530,6 +4530,8 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::sequence_library::commands());
     // Fork: bake a head caption's pixel shapes into one image layer
     v.extend(crate::graphics_bake::commands());
+    // Fork: fill placed captions with the speech under them
+    v.extend(crate::caption_fill::commands());
     v.extend(crate::script_commands::commands());
     v.extend(crate::marker_find::commands());
     // Edit ▸ Label ▸ <colour>, Paste Attributes, subclips, Video / Audio Options, Replace With Clip…

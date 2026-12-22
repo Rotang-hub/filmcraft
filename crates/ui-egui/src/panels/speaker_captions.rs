@@ -12,7 +12,11 @@
 //! the preferences. Automation ids: `speakerCaptions.folder`, `speakerCaptions.browse`,
 //! `speakerCaptions.name.A<n>`, `speakerCaptions.model`, `speakerCaptions.download`,
 //! `speakerCaptions.maxChars`, `speakerCaptions.make`, `speakerCaptions.cancel`,
-//! `speakerCaptions.export`, `speakerCaptions.import`.
+//! `speakerCaptions.fillSelected`, `speakerCaptions.fill`, `speakerCaptions.export`,
+//! `speakerCaptions.import`.
+//!
+//! **Fill Captions from Speech** keeps head captions the user already placed and writes in the
+//! words said under each (`filmcraft_engine::caption_fill`), one undo step.
 //!
 //! Kept in its own file so upstream FilmCraft updates rarely touch it.
 
@@ -22,6 +26,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::{Rect, RichText, vec2};
+use filmcraft_engine::caption_fill as cf;
 use filmcraft_engine::speaker_captions::{self as sc, Phrase};
 use filmcraft_engine::track_views::audio_name;
 use serde::{Deserialize, Serialize};
@@ -83,11 +88,17 @@ pub struct Job {
     /// Download: `Some(Ok(vec![]))`; transcription: the phrases; or the error.
     pub done: Option<Result<Vec<Phrase>, String>>,
     pub download: bool,
+    /// Filling placed captions: the text for each caption heard (`done` then holds no phrases).
+    pub fill: Option<Vec<(u64, String)>>,
+    /// How many captions a fill looked at.
+    pub fill_targets: usize,
 }
 
 #[derive(Clone, Default)]
 struct State {
     settings: Settings,
+    /// Fill only the captions selected on the timeline.
+    only_selected: bool,
     path: Option<PathBuf>,
     job: Option<Arc<Mutex<Job>>>,
 }
@@ -104,7 +115,7 @@ fn state(app: &FilmcraftApp, ctx: &egui::Context) -> State {
         return s;
     }
     let path = app.session.prefs_path.as_ref().and_then(|p| p.parent()).map(|d| d.join(FILE));
-    State { settings: Settings::load(path.as_deref()), path, job: None }
+    State { settings: Settings::load(path.as_deref()), path, job: None, only_selected: false }
 }
 
 /// How long a check of the preset folder or the speech models is reused. The panel draws every
@@ -228,6 +239,47 @@ fn start_transcription(app: &mut FilmcraftApp, st: &Settings) -> Result<Arc<Mute
     Ok(job)
 }
 
+/// Fill the head captions already on the timeline (all, or the selected ones) with the speech
+/// under them (`filmcraft_engine::caption_fill`), on a worker thread.
+fn start_fill(app: &mut FilmcraftApp, st: &Settings, only_selected: bool) -> Result<Arc<Mutex<Job>>, String> {
+    let list: Vec<serde_json::Value> =
+        speakers(app, st).into_iter().filter_map(|(track, name, t)| t.ok().map(|t| json!({"track": track, "name": name, "template": t}))).collect();
+    if list.is_empty() {
+        return Err(tl!("Name at least one audio track whose head-caption preset is in the folder").into());
+    }
+    let resolved = sc::speakers_p(&app.session, &json!({"speakers": list})).map_err(|e| e.to_string())?;
+    let selected = app.session.state.selection.clone();
+    if only_selected && selected.is_empty() {
+        return Err(tl!("Select the captions to fill on the timeline").into());
+    }
+    let plan = cf::plan(&app.session, &resolved, only_selected.then_some(selected.as_slice())).map_err(|e| e.to_string())?;
+    if plan.targets.is_empty() {
+        return Err(tl!("No head captions of the named people to fill").into());
+    }
+    if plan.jobs.is_empty() {
+        return Err(tl!("The named tracks have no audio under the captions").into());
+    }
+    let installed = app.session.transcriber.clone();
+    let model = st.model.clone();
+    let job = Arc::new(Mutex::new(Job { label: tl!("Loading the speech model…").into(), fill_targets: plan.targets.len(), ..Job::default() }));
+    spawn(&job, move |j| {
+        let t = match installed {
+            Some(t) => t,
+            None => sc::load_model(&model).map_err(|e| e.to_string())?,
+        };
+        let heard = cf::transcribe_plan(&*t, &plan.jobs, Some("ko"), &mut |i, n, f| {
+            let mut g = lock(j);
+            g.label = tlf!("Listening to part {k} of {n}…", k = i + 1, n);
+            g.progress = ((i as f32 + f.clamp(0.0, 1.0)) / n.max(1) as f32).clamp(0.0, 1.0);
+            !g.cancel.load(Ordering::Relaxed)
+        })
+        .map_err(|e| e.to_string())?;
+        lock(j).fill = Some(cf::assign(&plan.targets, &heard).into_iter().map(|(c, t)| (c.0, t)).collect());
+        Ok(Vec::new())
+    });
+    Ok(job)
+}
+
 fn start_download(model: String) -> Arc<Mutex<Job>> {
     let job = Arc::new(Mutex::new(Job { label: tl!("Downloading the speech model…").into(), download: true, ..Job::default() }));
     spawn(&job, move |j| {
@@ -248,6 +300,15 @@ fn finish(app: &mut FilmcraftApp, job: Job) {
         Some(Ok(_)) if job.download => {
             forget_models();
             app.ui.status = tl!("Speech model downloaded").into()
+        }
+        Some(Ok(_)) if job.fill.is_some() => {
+            let texts = job.fill.unwrap_or_default();
+            let heard = texts.len();
+            let list: Vec<serde_json::Value> = texts.into_iter().map(|(clip, text)| json!({"clip": clip, "text": text})).collect();
+            app.ui.status = match app.session.execute("captions.setTexts", json!({"texts": list})) {
+                Ok(_) => tlf!("Filled {n} of {k} captions ({m} heard no speech)", n = heard, k = job.fill_targets, m = job.fill_targets.saturating_sub(heard)),
+                Err(e) => e.to_string(),
+            };
         }
         Some(Ok(phrases)) if phrases.is_empty() => app.ui.status = tl!("No speech was found on the named tracks").into(),
         Some(Ok(phrases)) => {
@@ -411,6 +472,24 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     RichText::new(tl!("Whoever starts talking first keeps the main place; anyone talking over them goes above.")).small().color(t.text_dim),
                 );
             }
+        }
+        ui.separator();
+
+        // ---- fill captions already placed
+        ui.label(RichText::new(tl!("Fill placed captions")).strong());
+        ui.label(RichText::new(tl!("Keeps the captions where you put them and writes in what the person says under each one.")).small().color(t.text_dim));
+        let r = ui.checkbox(&mut st.only_selected, tl!("Only the selected captions"));
+        app.auto.add_response("speakerCaptions.fillSelected", &r, tl!("Only the selected captions"));
+        let r = ui.add_enabled(installed && st.job.is_none(), egui::Button::new(tl!("Fill Captions from Speech")));
+        app.auto.add_response("speakerCaptions.fill", &r, tl!("Fill Captions from Speech"));
+        if r.clicked() {
+            match start_fill(app, &st.settings, st.only_selected) {
+                Ok(job) => st.job = Some(job),
+                Err(e) => app.ui.status = e,
+            }
+        }
+        if st.settings.model != DEFAULT_MODEL {
+            ui.label(RichText::new(tl!("For the most accurate text, pick Whisper Small as the speech model.")).small().color(t.text_dim));
         }
         ui.separator();
 

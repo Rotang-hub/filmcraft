@@ -118,4 +118,29 @@ fn naming_a_track_and_making_captions_places_head_captions() {
     let caps: Vec<&str> =
         q.video_tracks.iter().filter(|t| t.name.starts_with("Speaker Captions")).flat_map(|t| t.items.iter().map(|i| i.name.as_str())).collect();
     assert_eq!(caps, ["Ann: 안녕하세요"]);
+
+    // the user rewrites the caption, then Fill Captions from Speech puts back what was said,
+    // leaving the caption where it is
+    let (clip, start) = {
+        let q = d.harness.state().session.active_sequence().unwrap();
+        let it = q.video_tracks.iter().filter(|t| t.name.starts_with("Speaker Captions")).flat_map(|t| t.items.iter()).next().unwrap();
+        (it.id.0, it.start)
+    };
+    d.harness.state_mut().session.execute("captions.setTexts", json!({"texts": [{"clip": clip, "text": "(placeholder)"}]})).unwrap();
+    d.frames(2);
+    d.ok("ui.click", json!({"id": "speakerCaptions.fill"}));
+    let mut filled = false;
+    for _ in 0..400 {
+        d.frames(1);
+        let q = d.harness.state().session.active_sequence().unwrap();
+        if q.video_tracks.iter().flat_map(|t| t.items.iter()).any(|i| i.id.0 == clip && i.name == "Ann: 안녕하세요") {
+            filled = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(filled, "the caption is filled; status: {}", d.harness.state().ui.status);
+    let q = d.harness.state().session.active_sequence().unwrap();
+    let it = q.video_tracks.iter().flat_map(|t| t.items.iter()).find(|i| i.id.0 == clip).unwrap();
+    assert_eq!(it.start, start, "it stays where it was");
 }
