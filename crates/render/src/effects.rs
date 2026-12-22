@@ -128,6 +128,8 @@ pub fn apply(img: &mut Image, e: &EffectInstance, cx: &FxCtx) {
         return;
     }
     match e.effect.as_str() {
+        // fork
+        "corner_zoom" => crate::fork_fx::corner_zoom(img, e, cx),
         "lumetri" => lumetri(img, e, cx),
         "median" => {
             let r = median_radius(f(e, "radius", cx), cx.px_scale, img.w.max(img.h));
