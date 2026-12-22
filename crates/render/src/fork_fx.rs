@@ -1,7 +1,7 @@
 //! Fork effects' pixels (definitions in `filmcraft_project::effect`'s fork file).
 //!
-//! **Corner Zoom** cuts a corner of the picture (Crop Size: that share of the width and of the
-//! height) and shows it magnified (Zoom) in a window at the same corner, over the rest of the
+//! **Corner Zoom** cuts a corner of the picture (Crop Width and Crop Height: those
+//! shares of the frame's sides) and shows it magnified (Zoom) in a window at the same corner, over the rest of the
 //! picture, which stays as it was. On an adjustment layer it magnifies the corner of everything
 //! under it. The window's inner edges are antialiased and can carry a border.
 
@@ -16,8 +16,10 @@ use crate::image::Image;
 pub fn corner_zoom(img: &mut Image, e: &EffectInstance, cx: &FxCtx) {
     let (w, h) = (img.w as f32, img.h as f32);
     let crop = (f(e, "crop", cx) / 100.0).clamp(0.0, 1.0);
+    // clips made before Crop Height existed: one share for both sides
+    let crop_h = if e.param("crop_height").is_some() { (f(e, "crop_height", cx) / 100.0).clamp(0.0, 1.0) } else { crop };
     let zoom = (f(e, "zoom", cx) / 100.0).max(0.01);
-    if crop <= 0.0 || (zoom - 1.0).abs() < 1e-4 && f(e, "border", cx) <= 0.0 {
+    if crop <= 0.0 || crop_h <= 0.0 || (zoom - 1.0).abs() < 1e-4 && f(e, "border", cx) <= 0.0 {
         return;
     }
     let (right, bottom) = match choice(e, "corner") {
@@ -27,7 +29,7 @@ pub fn corner_zoom(img: &mut Image, e: &EffectInstance, cx: &FxCtx) {
         _ => (true, false),
     };
     // the window, in pixels from its corner of the frame
-    let (iw, ih) = ((w * crop * zoom).min(w), (h * crop * zoom).min(h));
+    let (iw, ih) = ((w * crop * zoom).min(w), (h * crop_h * zoom).min(h));
     let bw = (f(e, "border", cx) * cx.px_scale).max(0.0);
     let border = color(e, "border_color", cx);
     let border = [border[0] * border[3], border[1] * border[3], border[2] * border[3], border[3]];
@@ -106,6 +108,7 @@ mod tests {
     fn zoom(crop: f64, zoom: f64) -> EffectInstance {
         let mut e = find_effect("corner_zoom").unwrap().instance();
         set(&mut e, "crop", ParamValue::Float(crop));
+        set(&mut e, "crop_height", ParamValue::Float(crop));
         set(&mut e, "zoom", ParamValue::Float(zoom));
         e
     }
@@ -144,5 +147,29 @@ mod tests {
         let small = left_edge(20.0, 200.0);
         assert!(left_edge(30.0, 200.0) < small, "more crop: a wider window");
         assert!(left_edge(20.0, 300.0) < small, "more zoom: a wider window");
+    }
+
+    #[test]
+    fn width_and_height_are_cut_separately() {
+        // the window's size, read off its red border along the top row and the right column
+        let window = |e: &EffectInstance| {
+            let mut e = e.clone();
+            set(&mut e, "border", ParamValue::Float(2.0));
+            set(&mut e, "border_color", ParamValue::Color([1.0, 0.0, 0.0, 1.0]));
+            let mut img = Image::filled(100, 60, [0.0, 0.0, 1.0, 1.0]);
+            corner_zoom(&mut img, &e, &cx());
+            (100 - (0..100).find(|x| red(&img, *x, 0)).unwrap(), (0..60).rfind(|y| red(&img, 99, *y)).unwrap() + 1)
+        };
+        let both = zoom(20.0, 200.0);
+        let (w, h) = window(&both);
+        let mut tall = both.clone();
+        set(&mut tall, "crop_height", ParamValue::Float(40.0));
+        let (tw, th) = window(&tall);
+        assert!(tw == w && th > h, "only the height grows: {w}x{h} to {tw}x{th}");
+        // a clip from before the height had its own value keeps its shape
+        let mut old = both.clone();
+        old.params.remove("crop_height");
+        set(&mut old, "crop", ParamValue::Float(40.0));
+        assert_eq!(window(&old), window(&zoom(40.0, 200.0)));
     }
 }

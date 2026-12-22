@@ -3950,4 +3950,5 @@
 	Listening to part {k} of {n}…	{n}개 구간 중 {k}번째 듣는 중…
 	Filled {n} of {k} captions ({m} heard no speech)	자막 {k}개 중 {n}개를 채웠습니다 (음성이 없던 자막 {m}개)
 	Corner Zoom	모서리 확대
-	Crop Size	자를 크기
+	Crop Width	자를 너비
+	Crop Height	자를 높이

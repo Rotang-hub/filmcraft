@@ -16,7 +16,10 @@ pub(super) fn defs() -> Vec<EffectDef> {
         DISTORT,
         vec![
             ch("corner", "Corner", CORNERS, 0),
-            f("crop", "Crop Size", 30.0, 1.0, 100.0, "%"),
+            // `crop` was both sides' share before the height had its own: a clip without
+            // `crop_height` still uses it for both
+            f("crop", "Crop Width", 30.0, 1.0, 100.0, "%"),
+            f("crop_height", "Crop Height", 30.0, 1.0, 100.0, "%"),
             fs("zoom", "Zoom", 200.0, (100.0, 1000.0), (100.0, 400.0), "%", 1),
             fs("border", "Border Width", 0.0, (0.0, 200.0), (0.0, 20.0), "", 1),
             col("border_color", "Border Color", [1.0, 1.0, 1.0, 1.0]),
