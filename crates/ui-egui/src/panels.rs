@@ -49,6 +49,8 @@ pub mod notes;
 pub mod panel_state;
 pub mod presets;
 pub mod project;
+// Fork: Icon view cards dropped on a bin card move into it
+pub mod project_card_drop;
 pub mod project_dialogs;
 pub(crate) mod project_forms;
 pub(crate) mod project_settings;

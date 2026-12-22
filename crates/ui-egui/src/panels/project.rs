@@ -129,6 +129,8 @@ pub struct ProjectPanelUi {
     /// The Project panel's zoom while a drag of its size slider holds it: the cards show it, and the preference is
     /// written only when the drag commits.
     pub zoom_drag: Option<f64>,
+    /// Fork: the Icon view's drag of its own cards in progress (`project_card_drop`).
+    pub card_drag: Option<crate::panels::project_card_drop::HeldDrag>,
     /// The entry whose in-place rename the shown panel starts in its next pass.
     pub rename: Option<ProjectKey>,
     /// Reveal in Project: the item the Project panel scrolls into view in its next pass.
@@ -881,6 +883,12 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, panel: Panel) {
     let mut actions: Actions = Vec::new();
     let selection_changed = out.events.iter().any(|event| matches!(event, BinEvent::Selection(_)));
     let new_item = out.footer.get(NEW_ITEM).map(|button| button.rect);
+    // fork: the Icon view drops its own cards onto a bin card itself (`project_card_drop`)
+    if state.settings.view == BinView::Icon && !measuring {
+        let drag = out.events.iter().find_map(|event| if let BinEvent::Drag(drag) = event { Some(drag.clone()) } else { None });
+        let dropped = out.events.iter().any(|event| matches!(event, BinEvent::Drop { .. }));
+        actions.extend(crate::panels::project_card_drop::follow(app, &ctx, &prefix, drag.as_ref(), dropped));
+    }
     apply_events(app, &ctx, panel, width, out.events, new_item, &mut actions);
     forget_stale_hover(app, &ctx);
     // Media Browser files dropped on the bin import into the bin it shows, once the drop lands: a drag let go

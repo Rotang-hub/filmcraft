@@ -1923,3 +1923,27 @@ fn a_project_opened_over_another_shows_from_its_top() {
         assert_eq!(d.app().ui.project_panel.selected_bin, None, "{how}: Delete has no bin to delete");
     }
 }
+
+#[test]
+fn an_icon_view_card_dropped_on_a_bin_card_moves_into_it() {
+    // fork: in a bin opened in place, dragging a clip's card onto a bin's card in the Icon view
+    // left the clip where it was
+    let mut d = project_driver();
+    d.exec("project.view.set", json!({"view": "icon"}));
+    let (footage, items) = d.footage();
+    d.click(&format!("project.bin.{footage}"));
+    double_click_bin(&mut d, footage, false);
+    let bin = d.exec("file.newBin", json!({"name": "Music", "parent": footage}))["bin"].as_u64().unwrap();
+    d.frames(3);
+    let card = format!("project.item.{}", items[0]);
+    d.wait_for(&card);
+    d.wait_for(&format!("project.bin.{bin}"));
+    let (from, to) = (d.rect(&card), d.rect(&format!("project.bin.{bin}")));
+    d.ok(
+        "ui.drag",
+        json!({"from": {"x": from[0] + from[2] / 2.0, "y": from[1] + from[3] / 3.0}, "to": {"x": to[0] + to[2] / 2.0, "y": to[1] + to[3] / 3.0}, "steps": 12}),
+    );
+    d.frames(3);
+    let parent = d.app().session.project.root.parent_of(filmcraft_project::ItemId(items[0])).map(|p| p.0);
+    assert_eq!(parent, Some(bin), "the clip moved into the bin");
+}
