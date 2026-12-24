@@ -5,7 +5,7 @@ use serde_json::json;
 use super::*;
 use crate::speaker_captions::TEMPLATE_SUFFIX;
 use craft_asr::transcribe::FixedTranscriber;
-use filmcraft_project::{Transcript, Word};
+use filmcraft_project::{ParamValue, Transcript, Word};
 
 fn sec(x: f64) -> Tick {
     Tick::from_seconds_f64(x)

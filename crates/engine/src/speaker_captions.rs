@@ -35,6 +35,7 @@ use filmcraft_project::keyframe::{Param, ParamValue};
 use filmcraft_project::{ClipId, EffectInstance, Track, TrackId, TrackKind};
 use filmcraft_time::{Tick, TimeRange};
 
+use crate::caption_text::{set_text, text_slot};
 use crate::commands::{CommandSpec, bad, f64_p, has_seq, str_p, track_p, u64_p};
 use crate::{EngineError, Result, Session};
 
@@ -490,14 +491,6 @@ fn place_phrases(s: &mut Session, p: &Value) -> Result<Value> {
 
 // ---------------------------------------------------------------- spell check round trip
 
-/// The text property of a template graphic: (effect index, parameter).
-fn text_slot(it: &filmcraft_project::TrackItem) -> Option<(usize, String)> {
-    let link = it.graphic.as_ref()?.template.as_ref()?;
-    let c = link.controls.iter().find(|c| c.kind == ControlKind::Text)?;
-    let ei = it.effects.iter().position(|e| filmcraft_project::graphic::is_layer(e) && layer_uid(e) == c.layer)?;
-    Some((ei, c.param.clone()))
-}
-
 fn text_of(it: &filmcraft_project::TrackItem) -> Option<String> {
     let (ei, param) = text_slot(it)?;
     match &it.effects.get(ei)?.params.get(&param)?.value {
@@ -570,9 +563,7 @@ fn import_text(s: &mut Session, p: &Value) -> Result<Value> {
                 found += 1;
                 let Some((ei, param)) = text_slot(it) else { continue };
                 let Some(e) = it.effects.get_mut(ei) else { continue };
-                let same = matches!(e.params.get(&param).map(|p| &p.value), Some(ParamValue::Text(t)) if t == new);
-                if !same && !new.is_empty() {
-                    e.params.insert(param, Param::new(ParamValue::Text(new.clone())));
+                if !new.is_empty() && set_text(e, &param, new) {
                     if let Some((sp, _)) = it.name.split_once(": ") {
                         it.name = format!("{sp}: {new}");
                     }

@@ -26,10 +26,10 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use craft_asr::transcribe::Transcriber;
-use filmcraft_project::keyframe::{Param, ParamValue};
 use filmcraft_project::{ClipId, TrackId, TrackItem};
 use filmcraft_time::Tick;
 
+use crate::caption_text::{set_text, text_slot};
 use crate::commands::{CommandSpec, bad, has_seq, str_p};
 use crate::speaker_captions::{self as sc, AudioJob};
 use crate::{EngineError, Result, Session};
@@ -59,14 +59,6 @@ pub struct Plan {
     pub jobs: Vec<AudioJob>,
     /// Captions whose person is not in the list (left as they are).
     pub unknown: Vec<ClipId>,
-}
-
-/// The template graphic's text property (effect index, parameter), as the spell check uses it.
-fn text_slot(it: &TrackItem) -> Option<(usize, String)> {
-    let link = it.graphic.as_ref()?.template.as_ref()?;
-    let c = link.controls.iter().find(|c| c.kind == filmcraft_project::gtemplate::ControlKind::Text)?;
-    let ei = it.effects.iter().position(|e| filmcraft_project::graphic::is_layer(e) && filmcraft_project::gtemplate::layer_uid(e) == c.layer)?;
-    Some((ei, c.param.clone()))
 }
 
 /// Whose caption `it` is, among `names`: the longest name its template's name or the clip's
@@ -204,10 +196,9 @@ pub fn set_texts(s: &mut Session, texts: Vec<(ClipId, String)>) -> Result<usize>
                 let Some(new) = wanted.get(&it.id) else { continue };
                 let Some((ei, param)) = text_slot(it) else { continue };
                 let Some(e) = it.effects.get_mut(ei) else { continue };
-                if matches!(e.params.get(&param).map(|p| &p.value), Some(ParamValue::Text(t)) if t == new) {
+                if !set_text(e, &param, new) {
                     continue;
                 }
-                e.params.insert(param, Param::new(ParamValue::Text(new.clone())));
                 if let Some((sp, _)) = it.name.split_once(": ") {
                     it.name = format!("{sp}: {new}");
                 }
