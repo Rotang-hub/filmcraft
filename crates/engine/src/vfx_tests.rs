@@ -65,8 +65,10 @@ fn effects_list_reports_folders_and_badges() {
     assert_eq!(find("crop")["category"], json!(["Legacy", "Video Effects"]));
     assert_eq!(find("luma_key")["badges"], json!({"accelerated": true, "float32": true, "yuv": true}));
     assert_eq!(find("lens_flare")["folder"], "Lights & Glows");
-    let n =
-        arr.iter().filter(|e| e["kind"] == "Video" && e["category"][0] == "Video Effects" && e["folder"] != "Obsolete" && e["folder"] != Value::Null).count();
+    // fork: our own effects are not Premiere's
+    let ours = |e: &Value| e["id"].as_str().is_some_and(|id| filmcraft_project::effect::FORK_EFFECT_IDS.contains(&id));
+    let current = |e: &&Value| e["kind"] == "Video" && e["category"][0] == "Video Effects" && e["folder"] != "Obsolete" && e["folder"] != Value::Null;
+    let n = arr.iter().filter(current).filter(|e| !ours(e)).count();
     assert_eq!(n, 93, "Premiere 26's current Video Effects");
 }
 
