@@ -380,7 +380,8 @@ pub fn eval_layer(e: &EffectInstance, t: Tick, frame: (u32, u32)) -> Option<Laye
     let content = match e.effect.as_str() {
         TEXT_LAYER => LayerContent::Text({
             let text = ss(e, "text", t);
-            let runs = byte_runs(&text, e.layer.as_ref().map_or(&[][..], |x| &x.runs[..]));
+            // fork: keyframes on characters, read at this time
+            let runs = byte_runs(&text, &crate::char_keys::runs_at(crate::char_keys::runs_of(e), t));
             TextProps {
                 text,
                 runs,

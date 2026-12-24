@@ -12,6 +12,7 @@ mod caption_properties_ui;
 mod caption_razor_ui;
 mod caption_style_presets_ui;
 mod captions_font_ui;
+mod char_keyframes_ui;
 mod cinema_ui;
 mod clip_audio_ui;
 mod clip_dialogs_ui;

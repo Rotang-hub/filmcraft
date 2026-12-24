@@ -465,6 +465,10 @@ fn export_template(s: &mut Session, p: &Value) -> Result<Value> {
             for prm in l.params.values_mut() {
                 prm.keyframes.iter_mut().for_each(|k| k.time -= it.source_in);
             }
+            // fork: keyframes on characters
+            for prm in filmcraft_project::char_keys::key_params_mut(&mut l.layer) {
+                prm.keyframes.iter_mut().for_each(|k| k.time -= it.source_in);
+            }
         }
     }
     let controls = export_controls(&it, &layers, p)?;
@@ -867,6 +871,7 @@ fn set_char_style(s: &mut Session, p: &Value) -> Result<Value> {
     let runs = s.edit_sequence_as("Character Style", merge.as_deref(), move |q, _, _| {
         let (_, it) = q.find_item_mut(clip).ok_or(filmcraft_edit::EditError::NoItem(clip))?;
         let mt = it.source_time_at(tl.clamp(it.start, it.end() - Tick(1)));
+        let kt = it.effect_time_at(tl.clamp(it.start, it.end() - Tick(1)));
         let e = &mut it.effects[ei];
         if e.effect != graphic::TEXT_LAYER {
             return Err(bad("graphics.setCharStyle", "the layer is not a text layer"));
@@ -877,7 +882,8 @@ fn set_char_style(s: &mut Session, p: &Value) -> Result<Value> {
             return Err(bad("graphics.setCharStyle", "empty character range"));
         }
         let x = e.layer.get_or_insert_with(Default::default);
-        x.runs = if clear { clear_char_style(&x.runs, n, a, b) } else { apply_char_style(&x.runs, n, a, b, &style) };
+        // fork: a property with keyframes on these characters gets one at the playhead
+        x.runs = if clear { clear_char_style(&x.runs, n, a, b) } else { filmcraft_project::char_keys::apply_char_style_at(&x.runs, n, a, b, &style, kt) };
         let runs = serde_json::to_value(&x.runs).unwrap_or_default();
         if x.is_empty() {
             e.layer = None;

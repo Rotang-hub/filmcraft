@@ -37,6 +37,7 @@ pub(crate) fn start(app: &mut FilmcraftApp, clip: u64, layer: usize, sel: TextSe
 /// Keep the edited text and end the session.
 pub(crate) fn end(app: &mut FilmcraftApp) {
     app.ui.gfx_edit = None;
+    super::keyframes::release(app);
 }
 
 /// Return the nonempty selected character range for the requested layer.
@@ -322,7 +323,11 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     reconcile(app);
     let Some(mut edit) = app.ui.gfx_edit.clone() else { return };
     if edit.panel.is_some_and(|p| p != app.ui.focused) && !matches!(app.ui.focused, PanelKind::Program | PanelKind::Properties | PanelKind::EssentialGraphics) {
+        // fork: the selected characters stay picked for the Properties panel (their keyframes) while the
+        // playhead moves on the timeline
+        let selected = selection(app, edit.clip, edit.layer);
         end(app);
+        super::keyframes::keep(app, edit.clip, edit.layer, selected);
         return;
     }
     edit.panel = Some(app.ui.focused);

@@ -4532,6 +4532,8 @@ fn build() -> Vec<CommandSpec> {
     v.extend(crate::graphics_bake::commands());
     // Fork: fill placed captions with the speech under them
     v.extend(crate::caption_fill::commands());
+    // Fork: keyframes on characters of a text layer
+    v.extend(crate::char_keys::commands());
     v.extend(crate::script_commands::commands());
     v.extend(crate::marker_find::commands());
     // Edit ▸ Label ▸ <colour>, Paste Attributes, subclips, Video / Audio Options, Replace With Clip…
@@ -4580,7 +4582,7 @@ pub(crate) fn interpolation_p(p: &Value) -> filmcraft_project::Interpolation {
     str_p(p, "interpolation").map(parse_interpolation).unwrap_or_default()
 }
 
-fn parse_interpolation(name: &str) -> filmcraft_project::Interpolation {
+pub(crate) fn parse_interpolation(name: &str) -> filmcraft_project::Interpolation {
     match name.to_ascii_lowercase().as_str() {
         "bezier" => filmcraft_project::Interpolation::Bezier,
         "autobezier" => filmcraft_project::Interpolation::AutoBezier,

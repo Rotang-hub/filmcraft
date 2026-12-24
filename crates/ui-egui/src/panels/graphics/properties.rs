@@ -1,13 +1,12 @@
 use super::{
-    ClipId, EffectInstance, FilmcraftApp, ParamValue, Rect, Tick, TrackItem, Value, graphic, is_graphic_clip, json, layer_display_name, layer_indices,
-    selected_graphic, session,
+    ClipId, EffectInstance, FilmcraftApp, ParamValue, Rect, Tick, TrackItem, Value, graphic, is_graphic_clip, json, keyframes, layer_display_name,
+    layer_indices, selected_graphic,
 };
 use craft::behavior::{ColumnKey, ColumnWidth, DisplayOrder, EditEvent, IconId, ItemSource, Selection};
 use craft::color_ui::ui::{ColorPopover, PickedColor};
 use craft::font_catalog::Catalog;
 use craft::font_manager::picker::FontPicker;
 use craft::theme::{ControlSize, Srgba};
-use craft::timeline::ui::keyframes::AnimationToggle;
 use craft::ui::buttons::{IconButton, ToggleButton};
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{
@@ -60,12 +59,14 @@ struct Ctx<'a> {
     edits: Vec<(EditEvent<Value>, String, Value)>,
     /// Characters selected with the Type tool in this layer: character properties apply to them.
     range: Option<(usize, usize)>,
+    /// Fork: the keyframe controls pressed this pass, with the parameters of their row.
+    presses: Vec<(Vec<String>, keyframes::Press)>,
     /// A colour well's picker stays open after this pass: the user edits in it, and it keeps the keyboard.
     picker_open: bool,
 }
 
 /// Character properties a Type-tool selection can carry, with their `graphics.setCharStyle` names.
-fn char_style_key(id: &str) -> Option<&'static str> {
+pub(super) fn char_style_key(id: &str) -> Option<&'static str> {
     Some(match id {
         "font" => "font",
         "font_style" => "fontStyle",
@@ -90,6 +91,13 @@ fn char_style_key(id: &str) -> Option<&'static str> {
     })
 }
 
+impl<'a> Ctx<'a> {
+    /// Fork: what the keyframe controls act on.
+    fn target(&self) -> keyframes::Target<'a> {
+        keyframes::Target { clip: self.clip, layer: self.layer, eidx: self.eidx, e: self.e, mt: self.mt, chars: self.range }
+    }
+}
+
 impl Ctx<'_> {
     /// What a control shows for `id`: with a Type-tool selection, a character property reads the
     /// selected characters' own style (what [`Ctx::set`] writes there), so the Fill colour and the
@@ -100,7 +108,7 @@ impl Ctx<'_> {
         let layer = pv(self.e, id, self.mt);
         let Some((a, _)) = self.range else { return layer };
         let Some(runs) = self.e.layer.as_ref().map(|x| x.runs.as_slice()) else { return layer };
-        let s = char_style_at(runs, a);
+        let s = char_style_at(runs, a).at(self.mt);
         let own = match id {
             "font" => s.font.map(ParamValue::Text),
             "font_style" => s.font_style.map(ParamValue::Text),
@@ -179,36 +187,17 @@ impl Ctx<'_> {
         let (command, params) = self.set(id, value);
         self.edits.push((event, command, params));
     }
-    /// Whether `id` animates now, for the stopwatch before its label; `None` for a parameter that shows no stopwatch.
-    fn animation(&self, id: &str) -> Option<bool> {
-        let animatable = self.e.def().and_then(|d| d.param(id)).is_some_and(|d| d.animatable);
-        if !animatable || (self.range.is_some() && char_style_key(id).is_some()) {
-            return None;
+    /// Fork: the row of `params` labelled `label`, its controls shown by `body`, with the parameters' stopwatch in the
+    /// lead slot before the label, where the group's labels start past it, and their keyframe buttons at the row's end.
+    fn row(&mut self, ui: &mut egui::Ui, label: &str, params: &[&str], mut body: impl FnMut(&mut Self, &mut egui::Ui)) {
+        let press = std::cell::Cell::new(None);
+        self.target().field(label, params, &press).show(ui, |ui, _| body(self, ui));
+        if let Some(press) = press.get() {
+            self.presses.push((params.iter().map(|id| (*id).to_owned()).collect(), press));
         }
-        Some(self.e.params.get(id).is_some_and(|p| p.is_animated()))
-    }
-    /// The row of `id` labelled `label`, with the parameter's stopwatch in the lead slot before the label, where the
-    /// group's labels start past it; a press on the stopwatch sets `toggled`.
-    fn animated_field<'f>(&self, label: &str, id: &str, toggled: &'f mut bool) -> Field<'f> {
-        let field = Field::new(label.to_owned());
-        let Some(animated) = self.animation(id) else { return field };
-        let key = format!("graphics.prop.{id}.stopwatch");
-        field.leading(move |ui, _| {
-            let out = AnimationToggle::new(Bind::given(animated)).automation_key(key.clone()).show(ui);
-            if out.value().is_some_and(|value| *value != animated) {
-                *toggled = true;
-            }
-        })
-    }
-    fn toggle_animation(&mut self, id: &str) {
-        self.actions.push(("effects.toggleAnimation".into(), json!({"clip": self.clip.0, "effect": self.eidx, "param": id})));
     }
     fn number(&mut self, ui: &mut egui::Ui, label: &str, field: NumericSpec<'_>) {
-        let (id, mut toggled) = (field.id, false);
-        self.animated_field(label, id, &mut toggled).show(ui, |ui, _| self.number_in(ui, label, field));
-        if toggled {
-            self.toggle_animation(id);
-        }
+        self.row(ui, label, &[field.id], |cx, ui| cx.number_in(ui, label, field));
     }
     fn number_in(&mut self, ui: &mut egui::Ui, label: &str, field: NumericSpec<'_>) {
         let NumericSpec { id, speed, range, decimals, unit } = field;
@@ -228,8 +217,7 @@ impl Ctx<'_> {
     }
     fn point(&mut self, ui: &mut egui::Ui, label: &str, id: &str) {
         let point = pv(self.e, id, self.mt).as_vec2().unwrap_or_default();
-        let mut toggled = false;
-        self.animated_field(label, id, &mut toggled).show(ui, |ui, _| {
+        self.row(ui, label, &[id], |cx, ui| {
             Row::new().show(ui, |ui, _| {
                 for (axis, current, other) in [("x", point.x, point.y), ("y", point.y, point.x)] {
                     let out = CraftNumberField::new(format!("{label} {axis}"), Bind::given(Some(current)))
@@ -245,14 +233,11 @@ impl Ctx<'_> {
                             let value = value.unwrap_or(current);
                             if axis == "x" { json!([value, other]) } else { json!([other, value]) }
                         };
-                        self.edit(id, event.map(as_point), json!([point.x, point.y]));
+                        cx.edit(id, event.map(as_point), json!([point.x, point.y]));
                     }
                 }
             });
         });
-        if toggled {
-            self.toggle_animation(id);
-        }
     }
 
     fn check(&mut self, ui: &mut egui::Ui, id: &str, label: &str) -> bool {
@@ -292,9 +277,11 @@ impl Ctx<'_> {
             .picker(move |picker| picker.alpha(alpha).automation_key(picker_key.clone()))
             .show(vui);
         self.picker_open |= out.open;
-        let current = json!(color_hex(color.to_rgba().0, alpha));
+        // fork: the colour as picked, not its 8-bit hex: the picker takes a rounded colour coming back for a change
+        // made elsewhere, and a drag in it ended at its first step
+        let exact = |c: Srgba| json!([c.r, c.g, c.b, if alpha { c.a } else { 1.0 }]);
         for event in out.events {
-            self.edit(id, event.map(|picked| json!(color_hex(picked.color.to_rgba().0, alpha))), current.clone());
+            self.edit(id, event.map(|picked| exact(picked.color)), exact(color));
         }
     }
     /// Draw a combo box for a choice parameter, register it for automation and emit the selected
@@ -519,9 +506,14 @@ fn property_targets(app: &FilmcraftApp, clip: ClipId, it: &TrackItem, l: usize) 
 }
 
 pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
+    // fork: the layer's keyframes stand at the panel's foot, where it can be seen: Essential Graphics gives the panel
+    // a scrolled room without an end
+    let panel = rect.intersect(ui.clip_rect());
+    let (rect, foot) = keyframes::split(app, ui, panel);
     let mut bui = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("gfx-props"));
     bui.set_clip_rect(rect);
     let Some((clip, it)) = selected_graphic(app) else {
+        keyframes::follow(app, None);
         Inspector::new(tl!("Properties"))
             .empty(tl!("Select a graphic clip, or use the Type tool (T) on the Program monitor"))
             .empty_action(NoticeAction::command("graphics.createNew").part("createNew"))
@@ -533,11 +525,13 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let idx = layer_indices(&it.effects);
     let sel = app.session.state.graphic_layers.first().copied().filter(|l| *l < idx.len());
     let group = sel.map_or_else(Vec::new, |l| property_targets(app, clip, &it, l));
+    keyframes::follow(app, sel.map(|l| (clip.0, l)));
     let mut actions: Vec<(String, Value)> = Vec::new();
     let [r, g, b] = app.session.prefs.labels.rgb(it.label);
     // An inspector leaves its inset to its host: the docked Properties pads it by the panel padding, as production
     // kept its header and rows in from the panel's edges.
-    craft::ui::layout_components::Stack::new().pad(craft::ui::contract::Pad::Regular).sizing(craft::ui::contract::Sizing::Fill).show(&mut bui, |bui, _| {
+    // fork: at its rect, so that its rows scroll to the last one above the keyframes at the panel's foot
+    Stack::new().pad(craft::ui::contract::Pad::Regular).sizing(Sizing::Fill).show_at(&mut bui, rect, |bui, _| {
         Inspector::new(tl!("Properties"))
             .target(clip.0)
             .header(it.name.clone())
@@ -556,8 +550,9 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     };
                     let e = &it.effects[idx[l]];
                     // a Type-tool selection in this layer: character properties apply to the selected characters
-                    let range = session::selection(app, clip.0, l);
-                    let mut cx = Ctx { clip, layer: l, eidx: idx[l], e, mt, actions: Vec::new(), edits: Vec::new(), range, picker_open: false };
+                    let range = keyframes::chars(app, clip.0, l);
+                    let mut cx =
+                        Ctx { clip, layer: l, eidx: idx[l], e, mt, actions: Vec::new(), edits: Vec::new(), range, presses: Vec::new(), picker_open: false };
                     crate::panels::graphics_templates::responsive_position(app, ui, clip, &it, l);
                     // ---- align and transform
                     show_section(ui, app, "Align and Transform", |ui| {
@@ -782,7 +777,7 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     // ---- appearance
                     show_section(ui, app, "Appearance", |ui| {
                         let mut fill_on = cx.value("fill").as_bool().unwrap_or(false);
-                        Field::new(tl!("Fill")).show(ui, |ui, _| {
+                        cx.row(ui, tl!("Fill"), &["fill_color"], |cx, ui| {
                             Row::new().show(ui, |ui, _| {
                                 fill_on = cx.check(ui, "fill", "");
                                 cx.color(ui, "fill_color");
@@ -798,7 +793,7 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         // A switched part's own rows stand indented under it, so they read as its rows, not the section's.
                         if fill_on && fill_kind == 1 {
                             Stack::new().indent(1).fill_width().show(ui, |ui, _| {
-                                Field::new(tl!("Gradient")).show(ui, |ui, _| {
+                                cx.row(ui, tl!("Gradient"), &["gradient_start", "gradient_end"], |cx, ui| {
                                     Row::new().show(ui, |ui, _| {
                                         cx.color(ui, "gradient_start");
                                         cx.color(ui, "gradient_end");
@@ -820,7 +815,7 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             ("stroke", "stroke_color", "stroke_width", "stroke_type", tl!("Stroke"), tl!("Stroke Width"), tl!("Stroke Type")),
                             ("stroke2", "stroke2_color", "stroke2_width", "stroke2_type", tl!("Stroke 2"), tl!("Stroke 2 Width"), tl!("Stroke 2 Type")),
                         ] {
-                            Field::new(label.to_owned()).show(ui, |ui, _| {
+                            cx.row(ui, label, &[col, w], |cx, ui| {
                                 Row::new().show(ui, |ui, _| {
                                     cx.check(ui, on, "");
                                     cx.color(ui, col);
@@ -830,7 +825,7 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             });
                         }
                         let mut bg = cx.value("background").as_bool().unwrap_or(false);
-                        Field::new(tl!("Background")).show(ui, |ui, _| {
+                        cx.row(ui, tl!("Background"), &["background_color"], |cx, ui| {
                             Row::new().show(ui, |ui, _| {
                                 bg = cx.check(ui, "background", "");
                                 cx.color(ui, "background_color");
@@ -852,7 +847,7 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             });
                         }
                         let mut sh = cx.value("shadow").as_bool().unwrap_or(false);
-                        Field::new(tl!("Shadow")).show(ui, |ui, _| {
+                        cx.row(ui, tl!("Shadow"), &["shadow_color"], |cx, ui| {
                             Row::new().show(ui, |ui, _| {
                                 sh = cx.check(ui, "shadow", "");
                                 cx.color(ui, "shadow_color");
@@ -885,7 +880,7 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                         }
                     }
                     actions.append(&mut cx.actions);
-                    let picker_open = cx.picker_open;
+                    let (at, picker_open) = (cx.target(), cx.picker_open);
                     for (event, command, params) in cx.edits {
                         // A style button pressed on the selected characters leaves the text session going:
                         // the text editor takes the keyboard back, so the selection keeps extending. An open
@@ -901,9 +896,17 @@ pub fn properties(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                             app.ui.status = error;
                         }
                     }
+                    for (params, press) in cx.presses {
+                        let params: Vec<&str> = params.iter().map(String::as_str).collect();
+                        keyframes::run(app, &at, &it, &params, press);
+                    }
                 });
             });
     });
+    if let Some(l) = sel {
+        let at = keyframes::Target { clip, layer: l, eidx: idx[l], e: &it.effects[idx[l]], mt, chars: keyframes::chars(app, clip.0, l) };
+        keyframes::show(app, ui, (panel, foot), &at, &it);
+    }
     for (command, params) in actions {
         if let Err(error) = crate::panels::multi_edit::execute(&mut app.session, &command, params) {
             app.ui.status = error.to_string();
@@ -935,7 +938,18 @@ mod tests {
             ..Default::default()
         };
         e.layer = Some(Box::new(LayerExtra { runs: apply_char_style(&[], 11, 6, 11, &red), ..Default::default() }));
-        let cx = |range| Ctx { clip: ClipId(1), layer: 0, eidx: 0, e: &e, mt: Tick(0), actions: Vec::new(), edits: Vec::new(), range, picker_open: false };
+        let cx = |range| Ctx {
+            clip: ClipId(1),
+            layer: 0,
+            eidx: 0,
+            e: &e,
+            mt: Tick(0),
+            actions: Vec::new(),
+            edits: Vec::new(),
+            range,
+            presses: Vec::new(),
+            picker_open: false,
+        };
         // "Drive" selected: its own colour, size and bold
         let sel = cx(Some((6, 11)));
         assert_eq!(sel.value("fill_color").as_color(), Some([1.0, 0.0, 0.0, 1.0]));

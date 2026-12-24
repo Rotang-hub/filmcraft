@@ -719,6 +719,9 @@ pub struct UiState {
     /// On-monitor text editing (Type tool / double-click on a text layer).
     #[serde(default)]
     pub gfx_edit: Option<GfxEdit>,
+    /// Fork: the Properties panel's keyframes of a graphic layer (`panels::graphics::keyframes`).
+    #[serde(skip)]
+    pub gfx_keys: crate::panels::graphics::keyframes::GfxKeys,
     /// Fork: when a live edit last changed the picture (typing on the monitor, a drag of a value
     /// or of a handle): the Program monitor renders at half resolution while it goes on, so each
     /// change shows at once.
@@ -884,6 +887,7 @@ impl Default for UiState {
             caption_export_format: None,
             transcript_export: TranscriptExportChoice::default(),
             gfx_edit: None,
+            gfx_keys: Default::default(),
             live_edit_at: None,
             multicam_record: true,
             monitors: Default::default(),

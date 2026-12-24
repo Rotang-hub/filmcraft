@@ -97,6 +97,7 @@ pub(crate) fn canvas_controls(app: &mut FilmcraftApp, ui: &mut egui::Ui, body: &
             layer.show_corners(app, ui);
         }
     }
+    super::keyframes::frame_picked(app, ui, &views, rect);
 }
 
 /// A layer of the selected graphic with its controls on the canvas body `rect`.

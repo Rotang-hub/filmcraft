@@ -23,7 +23,7 @@ pub struct KeyframeZoom {
 
 /// The keyframe area of one clip in a pass.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct KeyframeArea {
+pub(crate) struct KeyframeArea {
     clip: ClipId,
     /// Where the clip sits in the sequence.
     range: TimeRange,
@@ -32,7 +32,7 @@ pub(super) struct KeyframeArea {
 }
 
 impl KeyframeArea {
-    pub(super) fn new(clip: ClipId, range: TimeRange, width: f32) -> Self {
+    pub(crate) fn new(clip: ClipId, range: TimeRange, width: f32) -> Self {
         Self { clip, range, width: width.max(1.0) }
     }
 
@@ -59,7 +59,7 @@ impl KeyframeArea {
     }
 
     /// The playhead as the area's parts take it.
-    pub(super) fn playhead(&self, playhead: Tick) -> Tick {
+    pub(crate) fn playhead(&self, playhead: Tick) -> Tick {
         if self.covers(playhead) { playhead } else { NO_PLAYHEAD }
     }
 
@@ -68,7 +68,7 @@ impl KeyframeArea {
     }
 
     /// The view the area shows: the zoom kept for its clip, else the whole clip.
-    pub(super) fn view(&self, app: &FilmcraftApp) -> TimeView {
+    pub(crate) fn view(&self, app: &FilmcraftApp) -> TimeView {
         match app.ui.keyframe_zoom {
             Some(zoom) if zoom.clip == self.clip && zoom.document == app.session.document_epoch => {
                 self.inside(TimeView::new(self.range.start + zoom.from, zoom.points_per_second))
@@ -78,7 +78,7 @@ impl KeyframeArea {
     }
 
     /// Keeps the view `after` that the area's parts left in place of `before`.
-    pub(super) fn keep(&self, app: &mut FilmcraftApp, before: TimeView, after: TimeView) {
+    pub(crate) fn keep(&self, app: &mut FilmcraftApp, before: TimeView, after: TimeView) {
         if after == before {
             return;
         }

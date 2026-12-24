@@ -177,6 +177,36 @@ lines grow to fit the largest run, and each run can have its own fill colour.
 |---|---|
 | `graphics.setCharStyle` | `clip`, `layer`, `start`, `end` (characters; default the whole text), `style` {`font`, `fontStyle`, `size`, `color`, `bold`, `italic`, `underline`, `strikethrough`, `tracking`, `baselineShift`, `caps`}, `clear` (remove styles from the range) |
 
+## Keyframes in the Properties panel (fork)
+
+Every property that can change over time has a stopwatch before its name; once it has keyframes,
+the previous, add/remove and next keyframe buttons stand at its row's end. The panel's foot shows
+the layer's keyframes under a ruler of their own: click one to go to it, drag to move it (Alt
+copies), Delete removes it, a right click picks its ease. Keyframes made here ease in and out
+(Bezier). Stroke colour and width share one stopwatch.
+
+**One word at a time.** With characters selected on the Program monitor the stopwatches, the values
+and the buttons are the characters': set the first look, move the playhead, set the next, and the
+word changes between the two while the rest of the line makes room. The characters stay picked,
+framed on the monitor, while the playhead moves on the timeline; clicking the clip picks the whole
+layer again, and the foot names every range with a style of its own, to pick it by. Font Size,
+Fill, both strokes' colour and width, Tracking and Baseline Shift can animate this way.
+
+The keyframes are stored in the characters' style (`runs[].keys`, a `Param` by layer parameter id,
+media time), so they follow the characters through text edits, cuts, copies and templates;
+`filmcraft_project::char_keys::runs_at` gives the renderer plain styles for a time. Older builds
+ignore them.
+
+| Command | Params (besides `clip`, `layer`, `start`, `end`) |
+|---|---|
+| `graphics.charAnimation` | `props` [`size`, `fill_color`, `stroke_color`, `stroke_width`, `stroke2_color`, `stroke2_width`, `tracking`, `baseline_shift`], `on` (default: the other state), `interp` |
+| `graphics.charKeyframe` | `props`: add a keyframe at the playhead (or `time`), or remove the one there |
+| `graphics.moveCharKeyframes` | `keyframes` [{`prop`, `time`: media ticks}], `delta` (timeline ticks, kept inside the clip), `copy` |
+| `graphics.deleteCharKeyframes` | `keyframes` |
+| `graphics.setCharInterpolation` | `keyframes`, `interpolation` |
+
+`graphics.setCharStyle` on a property with keyframes sets one at the playhead.
+
 ## Responsive design
 
 **Position (pins).** A layer's edges can be pinned to another layer of the same graphic or to the

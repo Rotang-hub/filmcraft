@@ -8,7 +8,7 @@ pub(super) fn layer_display_name_view(app: &FilmcraftApp, v: &LayerView) -> Stri
         .unwrap_or_default()
 }
 
-fn current_layer_effect(session: &Session, clip: u64, layer: usize) -> Option<&EffectInstance> {
+pub(super) fn current_layer_effect(session: &Session, clip: u64, layer: usize) -> Option<&EffectInstance> {
     let seq = session.active_sequence()?;
     let (_, it) = seq.find_item(ClipId(clip))?;
     if !it.enabled {

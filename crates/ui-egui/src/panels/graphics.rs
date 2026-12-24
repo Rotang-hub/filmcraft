@@ -37,6 +37,7 @@ use crate::state::{GfxEdit, Tool};
 
 mod canvas;
 mod handles;
+pub(crate) mod keyframes;
 mod layer_identity;
 mod overlay;
 mod properties;

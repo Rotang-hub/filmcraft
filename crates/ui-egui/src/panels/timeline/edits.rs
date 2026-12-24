@@ -287,6 +287,8 @@ fn set_selection(app: &mut FilmcraftApp, ids: Vec<u64>, unlinked: bool) {
 }
 
 fn select(app: &mut FilmcraftApp, change: &SelectionChange<craft::timeline::ClipId>, unlinked: bool) {
+    // fork: a click on the caption picks all of it again in the Properties panel
+    crate::panels::graphics::keyframes::release(app);
     match change {
         SelectionChange::Set(ids) => set_selection(app, ids.iter().map(|c| c.0).collect(), unlinked),
         SelectionChange::Toggle(id) => {

@@ -272,7 +272,8 @@ fn apply_props(e: &mut EffectInstance, props: &serde_json::Map<String, Value>, m
             prm.put_keyframe(mt, pv.clone());
             counts.push((k.clone(), prm.keyframes.len()));
         } else {
-            prm.set_at(mt, pv.clone());
+            // fork: a keyframe before the first one eases as that one does
+            filmcraft_project::char_keys::set_key(prm, mt, pv.clone());
         }
         if let (ParamValue::Text(a), ParamValue::Text(b), "text") = (&old, &pv, id)
             && let Some(x) = e.layer.as_mut()

@@ -216,7 +216,7 @@ impl EffectInstance {
         self.params.get(id).map(|p| p.vec2_at(t)).unwrap_or_default()
     }
     pub fn is_animated(&self) -> bool {
-        self.params.values().any(Param::is_animated) || self.masks.iter().any(Mask::is_animated)
+        self.params.values().any(Param::is_animated) || self.masks.iter().any(Mask::is_animated) || crate::char_keys::is_animated(self)
     }
 }
 

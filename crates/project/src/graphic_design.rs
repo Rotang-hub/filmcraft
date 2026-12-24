@@ -98,6 +98,10 @@ pub struct CharStyle {
     /// 0 normal, 1 all caps, 2 small caps.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caps: Option<u32>,
+    /// Fork: the properties of these characters that have keyframes, by layer parameter id, in
+    /// place of their plain value above ([`crate::char_keys`]).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<String, crate::keyframe::Param>,
 }
 
 impl CharStyle {
@@ -106,7 +110,7 @@ impl CharStyle {
     }
     /// `self` with every field `over` sets replaced.
     pub fn merged(&self, over: &CharStyle) -> CharStyle {
-        CharStyle {
+        let mut out = CharStyle {
             font: over.font.clone().or_else(|| self.font.clone()),
             font_style: over.font_style.clone().or_else(|| self.font_style.clone()),
             size: over.size.or(self.size),
@@ -126,7 +130,10 @@ impl CharStyle {
             tracking: over.tracking.or(self.tracking),
             baseline_shift: over.baseline_shift.or(self.baseline_shift),
             caps: over.caps.or(self.caps),
-        }
+            keys: BTreeMap::new(),
+        };
+        crate::char_keys::merge_keys(self, over, &mut out);
+        out
     }
 }
 
@@ -146,7 +153,7 @@ pub fn char_style_at(runs: &[StyleRun], i: usize) -> CharStyle {
 }
 
 /// Per-character styles of a text of `n` characters.
-fn expand(runs: &[StyleRun], n: usize) -> Vec<CharStyle> {
+pub(crate) fn expand(runs: &[StyleRun], n: usize) -> Vec<CharStyle> {
     let mut v = vec![CharStyle::default(); n];
     for r in runs {
         for c in v.iter_mut().take(r.end.min(n)).skip(r.start.min(n)) {
@@ -157,7 +164,7 @@ fn expand(runs: &[StyleRun], n: usize) -> Vec<CharStyle> {
 }
 
 /// Runs from per-character styles (adjacent equal styles merged, unstyled characters omitted).
-fn compress(v: &[CharStyle]) -> Vec<StyleRun> {
+pub(crate) fn compress(v: &[CharStyle]) -> Vec<StyleRun> {
     let mut out: Vec<StyleRun> = Vec::new();
     for (i, s) in v.iter().enumerate() {
         if s.is_empty() {

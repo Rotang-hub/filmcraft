@@ -682,6 +682,8 @@ fn params_mut(e: &mut EffectInstance) -> Vec<&mut Param> {
     for m in &mut e.masks {
         v.extend(m.params_mut());
     }
+    // fork: keyframes on characters of a text layer
+    v.extend(filmcraft_project::char_keys::key_params_mut(&mut e.layer));
     v
 }
 
@@ -711,6 +713,7 @@ pub fn capture(it: &TrackItem, idx: &[usize], name: &str, description: &str, mod
                 }
             }
         }
+        filmcraft_project::char_keys::settle(&mut e.layer);
     }
     EffectPreset {
         name: name.to_string(),
@@ -776,6 +779,14 @@ pub fn instantiate(p: &EffectPreset, target: &TrackItem, size: (u32, u32)) -> Ve
                     scale_value(&mut k.value, sx, sy);
                 }
             }
+        }
+        // fork: keyframes on characters of a text layer
+        for prm in filmcraft_project::char_keys::key_params_mut(&mut e.layer) {
+            for k in &mut prm.keyframes {
+                k.time = retime(k.time, p.keyframes, p.source_duration, target);
+            }
+            prm.keyframes.sort_by_key(|k| k.time);
+            prm.keyframes.dedup_by_key(|k| k.time);
         }
         for m in &mut e.masks {
             for prm in m.params_mut() {
